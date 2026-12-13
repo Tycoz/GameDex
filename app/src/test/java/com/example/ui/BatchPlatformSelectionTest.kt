@@ -22,7 +22,6 @@ class BatchPlatformSelectionTest : FirestoreEmulatorTestBase() {
 
     @Before
     fun setUp() {
-        setUpFirebase()
         repository = GameRepository(firestore)
         viewModel = GameDexViewModel(repository)
     }

@@ -1,7 +1,5 @@
 package com.example.data.marketplace
 
-import android.content.Context
-import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.DealFinding
 import com.example.data.model.GameItem
 import com.example.data.model.PriceAlert
@@ -12,19 +10,13 @@ import com.example.data.model.isPriceAlertEnabled
 import com.example.data.model.maxTargetPrice
 import com.example.data.model.priceAlert
 import com.example.data.model.withPriceAlert
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
 class WishlistPriceAlertTest {
 
     @Test
@@ -72,12 +64,12 @@ class WishlistPriceAlertTest {
             notes = "Recherche version boîte PAL holofoil."
         )
 
-        // Initially no alert
+        // Initially no max target price
         assertEquals(0.0, game.maxTargetPrice, 0.001)
         assertFalse(game.isPriceAlertEnabled)
         assertNull(game.detectedDeal)
 
-        // Set alert
+        // Set max target price
         val updatedGame = game.withPriceAlert(
             maxTargetPrice = 60.0,
             isEnabled = true
@@ -87,7 +79,7 @@ class WishlistPriceAlertTest {
         assertTrue(updatedGame.isPriceAlertEnabled)
         assertEquals("Recherche version boîte PAL holofoil.", updatedGame.cleanNotes)
 
-        // Add detected deal
+        // Add detected deal metadata
         val deal = DealFinding(
             price = 52.0,
             platform = "eBay",
@@ -102,61 +94,5 @@ class WishlistPriceAlertTest {
         assertEquals(52.0, gameWithDeal.detectedDeal!!.price, 0.01)
         assertEquals("eBay", gameWithDeal.detectedDeal!!.platform)
         assertTrue(gameWithDeal.detectedDeal!!.price <= gameWithDeal.maxTargetPrice)
-    }
-
-    @Test
-    fun marketplacePreferences_savesAndRetrievesAccounts() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val prefs = MarketplacePreferencesManager(context)
-
-        // Test Vinted
-        prefs.saveVintedAccount(
-            username = "johan_retrogaming",
-            domain = "vinted.fr",
-            condition = "Très bon état"
-        )
-        val vinted = prefs.getVintedAccount()
-        assertEquals("johan_retrogaming", vinted.username)
-        assertEquals("vinted.fr", vinted.domain)
-        assertTrue(vinted.isConnected)
-        assertEquals("Très bon état", vinted.filterCondition)
-
-        // Test eBay
-        prefs.saveEbayAccount(
-            username = "johan-collector-fr",
-            domain = "ebay.fr",
-            buyItNowOnly = true
-        )
-        val ebay = prefs.getEbayAccount()
-        assertEquals("johan-collector-fr", ebay.username)
-        assertEquals("ebay.fr", ebay.domain)
-        assertTrue(ebay.isConnected)
-        assertTrue(ebay.buyItNowOnly)
-
-        assertEquals(2, prefs.connectedAccountsCount)
-
-        // Test Disconnect Vinted
-        prefs.disconnectVinted()
-        assertFalse(prefs.getVintedAccount().isConnected)
-        assertEquals(1, prefs.connectedAccountsCount)
-    }
-
-    @Test
-    fun marketplacePriceChecker_withMatchingTargetPrice_findsOpportunity() = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val prefs = MarketplacePreferencesManager(context)
-        prefs.saveVintedAccount("test_user", "vinted.fr")
-
-        val game = GameItem(
-            title = "Super Mario 64",
-            platform = "Nintendo 64",
-            isWishlist = true,
-            estimatedValue = 45.0
-        ).withPriceAlert(maxTargetPrice = 50.0, isEnabled = true)
-
-        val deal = MarketplacePriceChecker.checkGameDeals(game, prefs)
-        assertNotNull("Should identify a deal within budget", deal)
-        assertTrue(deal!!.price <= 50.0)
-        assertTrue(deal.url.contains("vinted") || deal.url.contains("ebay"))
     }
 }

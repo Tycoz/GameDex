@@ -25,7 +25,6 @@
   - Pré-remplissage rapide (`-20%` de la cote estimée) et activation optionnelle d'une alerte quotidienne.
 - **Boutons de recherche directe pré-filtrés Vinted & eBay** :
   - Génération automatique de liens pré-remplis combinant le titre, la console (plus `complet` si l'état souhaité est `CIB`), le prix maximum défini et le tri par nouveauté.
-  - Vérification quotidienne en arrière-plan (`WorkManager`) avec bannières d'offres détectées et notifications push.
 - **Accès rapide à la jaquette** : un appui direct sur la miniature d'un jeu dans la Wishlist ouvre un menu rapide pour recadrer la jaquette existante, prendre ou importer une nouvelle photo à recadrer, ou accéder à la fiche complète.
 - **Ajout contextuel** : le bouton flottant ambre `+` sur l'onglet Wishlist ouvre le formulaire avec la destination **Wishlist** pré-sélectionnée par défaut.
 
@@ -74,7 +73,7 @@
 - **Authentification** : Google Sign-In via Jetpack `CredentialManager` et Firebase Authentication.
 - **Base de données cloud** : Firebase Firestore avec synchronisation temps réel et isolation stricte par utilisateur (`users/{uid}/games`) contrôlée par les règles de sécurité (`firestore.rules`).
 - **Réseau & médias** : OkHttp (scraping et requêtes API), Coil (chargement et mise en cache mémoire/disque des jaquettes via `ImageLoaderFactory`), `FileProvider` pour le partage de fichiers CSV et la capture photo haute résolution.
-- **Traitements en arrière-plan** : `WorkManager` (`WishlistPriceCheckerWorker` quotidien et `MonthlyPriceUpdateWorker` mensuel) avec canaux de notifications dédiés.
+- **Traitements en arrière-plan** : `WorkManager` (`MonthlyPriceUpdateWorker` mensuel) avec canal de notifications dédié (`PriceChartingNotificationHelper`).
 
 ### Structure principale du projet
 
@@ -85,7 +84,7 @@
   - `components/` : `GameCard.kt`, `GameGridCard.kt`, `WishlistGameCard.kt`, `WishlistCoverQuickEditSheet.kt`, `GameDetailSheet.kt`, `FullScreenCoverDialog.kt`, `GameFormDialog.kt`, `ConsoleFilterBottomSheet.kt`, `ConsolePickerSheet.kt`, `CollapsibleHeaderScrollState.kt`, `CoverPhotoEditorDialog.kt`, `CropOverlayCanvas.kt`, `QrScanDialog.kt`, `GameScraperSheet.kt`, `ImportCollectionSheet.kt`, `ExportCollectionSheet.kt`, `ThemeModeSelector.kt`.
   - `auth/` : `SignInScreen.kt`, `AuthManager.kt`.
   - `theme/` : `Color.kt`, `Theme.kt`, `Type.kt`.
-- `app/src/main/java/com/example/data/` : modèles (`GameItem`, `ConsoleCatalog`, `PriceAlertData`), dépôt Firestore (`GameRepository.kt`), stockage local sécurisé des jaquettes (`GameCoverStorage.kt`) et préférences (`ThemePreferencesManager.kt`, `CollectionViewPreferencesManager.kt`, `MarketplacePreferences.kt`, `PriceChartingPreferenceManager.kt`).
+- `app/src/main/java/com/example/data/` : modèles (`GameItem`, `ConsoleCatalog`, `PriceAlertData`), dépôt Firestore (`GameRepository.kt`), stockage local sécurisé des jaquettes (`GameCoverStorage.kt`) et préférences (`ThemePreferencesManager.kt`, `CollectionViewPreferencesManager.kt`, `PriceChartingPreferenceManager.kt`).
 - `app/src/main/java/com/example/ai/` : reconnaissance photo (`GameImageRecognitionService.kt`), scraping jeu (`GameScraperService.kt`) et cotes (`PriceChartingScraper.kt`).
 - `app/src/main/java/com/example/util/` : géométrie et recadrage photo (`CropGeometry.kt`, `GameCoverCropUtil.kt`, `CameraPhotoHelper.kt`), génération d'URL Vinted/eBay (`MarketplaceSearchUrlBuilder.kt`), import (`CsvImportUtil.kt`, `MultiFormatImportUtil.kt`) et export (`CsvExportUtil.kt`).
 - `app/src/main/java/com/example/worker/` & `notification/` : planification périodique et notifications locales.

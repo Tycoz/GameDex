@@ -58,7 +58,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import com.example.notification.PriceChartingNotificationHelper
-import com.example.notification.WishlistNotificationHelper
 import com.example.ui.components.ExportCollectionSheet
 import com.example.ui.components.GameDetailSheet
 import com.example.ui.components.GameFormDialog
@@ -67,7 +66,6 @@ import com.example.ui.components.ImportCollectionSheet
 import com.example.ui.components.QrScanDialog
 import com.example.ui.components.ThemeModeMenuSelector
 import com.example.worker.MonthlyPriceUpdateScheduler
-import com.example.worker.WishlistWorkScheduler
 import com.example.ui.tabs.CollectionTab
 import com.example.ui.tabs.StatsTab
 import com.example.ui.tabs.WishlistTab
@@ -119,8 +117,6 @@ fun GameDexApp(
     ) { /* Permission result handled */ }
 
     LaunchedEffect(Unit) {
-        WishlistNotificationHelper.createNotificationChannel(context)
-        WishlistWorkScheduler.scheduleDailyPriceCheck(context)
         PriceChartingNotificationHelper.createNotificationChannel(context)
         MonthlyPriceUpdateScheduler.scheduleMonthlyPriceUpdate(context)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

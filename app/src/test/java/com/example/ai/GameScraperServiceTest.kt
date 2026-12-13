@@ -22,7 +22,7 @@ class GameScraperServiceTest {
 
     @Test
     fun scrapeGame_withCuratedClassicGame_returnsCompleteData() = runBlocking {
-        val result = GameScraperService.scrapeGame("Chrono Trigger")
+        val result = GameScraperService.scrapeGame("Chrono Trigger", "Super Nintendo")
         assertTrue("Should successfully scrape or match Chrono Trigger", result.isSuccess)
 
         val data = result.getOrThrow()
