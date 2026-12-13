@@ -170,4 +170,4 @@ base64 -i app/google-services.json | tr -d '\n'
 
 ## Licence
 
-Ce projet est développé à des fins personnelles. Toute réutilisation ou redistribution est soumise à l'autorisation préalable de son auteur (ou remplacez cette mention par la licence open source de votre choix, par exemple **MIT**).
+Ce projet est développé à des fins personnelles. Toute réutilisation ou redistribution est soumise à l'autorisation préalable de son auteur.
