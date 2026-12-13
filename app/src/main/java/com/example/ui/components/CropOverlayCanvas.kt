@@ -401,7 +401,7 @@ fun StraightenAngleRuler(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
+                .height(42.dp)
                 .semantics { contentDescription = "Curseur d'inclinaison de la photo : $angleLabel" }
                 .pointerInput(Unit) {
                     detectTapGestures(
@@ -426,7 +426,7 @@ fun StraightenAngleRuler(
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val centerX = size.width / 2f
-                val baselineY = size.height * 0.56f
+                val baselineY = size.height * 0.50f
                 val pxPerDegree = size.width / 96f
 
                 // Draw tick marks from -45° to +45° in 3° increments
@@ -462,7 +462,7 @@ fun StraightenAngleRuler(
 
                 // Fixed center triangle pointer at bottom (like Google Photos)
                 val triSize = 5.5.dp.toPx()
-                val triTopY = baselineY + 11.dp.toPx()
+                val triTopY = baselineY + 10.dp.toPx()
                 val path = Path().apply {
                     moveTo(centerX, triTopY)
                     lineTo(centerX - triSize, triTopY + triSize * 1.25f)
