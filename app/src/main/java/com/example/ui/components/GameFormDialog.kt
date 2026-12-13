@@ -19,9 +19,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import android.graphics.Bitmap
+import androidx.core.content.ContextCompat
+import com.example.ai.GameImageRecognitionService
+import com.example.util.CameraPhotoHelper
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -44,6 +50,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -94,39 +101,48 @@ private val FORM_COMPLETENESS_OPTIONS = listOf("CIB", "Loose", "Boîte sans noti
 fun GameFormDialog(
     initialGame: GameItem?,
     onDismiss: () -> Unit,
-    onSave: (GameItem) -> Unit
+    onSave: (GameItem) -> Unit,
+    defaultIsWishlist: Boolean = false
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var title by remember { mutableStateOf(initialGame?.title ?: "") }
-    var platform by remember { mutableStateOf(initialGame?.platform ?: "Nintendo 64") }
-    var isWishlist by remember { mutableStateOf(initialGame?.isWishlist ?: false) }
-    var completeness by remember { mutableStateOf(initialGame?.completeness ?: "CIB") }
-    var format by remember { mutableStateOf(initialGame?.format ?: "Cartouche") }
-    var region by remember { mutableStateOf(initialGame?.region ?: "PAL") }
-    var releaseYearText by remember { mutableStateOf(if ((initialGame?.releaseYear ?: 0) > 0) initialGame?.releaseYear.toString() else "1998") }
-    var genre by remember { mutableStateOf(initialGame?.genre ?: "") }
-    var publisher by remember { mutableStateOf(initialGame?.publisher ?: "") }
-    var barcode by remember { mutableStateOf(initialGame?.barcode ?: "") }
+    var title by remember(initialGame) { mutableStateOf(initialGame?.title ?: "") }
+    var platform by remember(initialGame) { mutableStateOf(initialGame?.platform ?: "Nintendo 64") }
+    var isWishlist by remember(initialGame, defaultIsWishlist) {
+        mutableStateOf(initialGame?.isWishlist ?: defaultIsWishlist)
+    }
+    var completeness by remember(initialGame) { mutableStateOf(initialGame?.completeness ?: "CIB") }
+    var format by remember(initialGame) { mutableStateOf(initialGame?.format ?: "Cartouche") }
+    var region by remember(initialGame) { mutableStateOf(initialGame?.region ?: "PAL") }
+    var releaseYearText by remember(initialGame) {
+        mutableStateOf(if ((initialGame?.releaseYear ?: 0) > 0) initialGame?.releaseYear.toString() else "1998")
+    }
+    var genre by remember(initialGame) { mutableStateOf(initialGame?.genre ?: "") }
+    var publisher by remember(initialGame) { mutableStateOf(initialGame?.publisher ?: "") }
+    var barcode by remember(initialGame) { mutableStateOf(initialGame?.barcode ?: "") }
 
-    var boxCondition by remember { mutableStateOf(initialGame?.boxCondition ?: "Très bon état") }
-    var manualCondition by remember { mutableStateOf(initialGame?.manualCondition ?: "Présent & Parfait") }
-    var mediaCondition by remember { mutableStateOf(initialGame?.mediaCondition ?: "Parfait / Mint") }
+    var boxCondition by remember(initialGame) { mutableStateOf(initialGame?.boxCondition ?: "Très bon état") }
+    var manualCondition by remember(initialGame) { mutableStateOf(initialGame?.manualCondition ?: "Présent & Parfait") }
+    var mediaCondition by remember(initialGame) { mutableStateOf(initialGame?.mediaCondition ?: "Parfait / Mint") }
 
-    var purchasePriceText by remember { mutableStateOf(if ((initialGame?.purchasePrice ?: 0.0) > 0.0) initialGame?.purchasePrice.toString() else "0") }
-    var estimatedValueText by remember { mutableStateOf(if ((initialGame?.estimatedValue ?: 0.0) > 0.0) initialGame?.estimatedValue.toString() else "30") }
-    var purchaseDate by remember { mutableStateOf(initialGame?.purchaseDate ?: "") }
+    var purchasePriceText by remember(initialGame) {
+        mutableStateOf(if ((initialGame?.purchasePrice ?: 0.0) > 0.0) initialGame?.purchasePrice.toString() else "0")
+    }
+    var estimatedValueText by remember(initialGame) {
+        mutableStateOf(if ((initialGame?.estimatedValue ?: 0.0) > 0.0) initialGame?.estimatedValue.toString() else "30")
+    }
+    var purchaseDate by remember(initialGame) { mutableStateOf(initialGame?.purchaseDate ?: "") }
 
-    var rating by remember { mutableIntStateOf(initialGame?.rating ?: 4) }
-    var status by remember { mutableStateOf(initialGame?.status ?: "Non commencé") }
-    var notes by remember { mutableStateOf(initialGame?.cleanNotes ?: "") }
-    var coverUrl by remember { mutableStateOf(initialGame?.coverUrl ?: "") }
+    var rating by remember(initialGame) { mutableIntStateOf(initialGame?.rating ?: 4) }
+    var status by remember(initialGame) { mutableStateOf(initialGame?.status ?: "Non commencé") }
+    var notes by remember(initialGame) { mutableStateOf(initialGame?.cleanNotes ?: "") }
+    var coverUrl by remember(initialGame) { mutableStateOf(initialGame?.coverUrl ?: "") }
 
     val initialAlert = remember(initialGame) { initialGame?.priceAlert }
-    var maxTargetPriceText by remember {
+    var maxTargetPriceText by remember(initialGame) {
         mutableStateOf(if ((initialAlert?.maxTargetPrice ?: 0.0) > 0.0) initialAlert?.maxTargetPrice.toString() else "")
     }
-    var isPriceAlertEnabled by remember {
+    var isPriceAlertEnabled by remember(initialGame) {
         mutableStateOf(initialAlert?.isEnabled ?: false)
     }
 
@@ -135,15 +151,70 @@ fun GameFormDialog(
     var isConsolePickerOpen by remember { mutableStateOf(false) }
     var isScrapingInline by remember { mutableStateOf(false) }
     var photoToEdit by remember { mutableStateOf<Bitmap?>(null) }
+    var pendingCoverPhotoUri by remember { mutableStateOf<Uri?>(null) }
 
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    val directCoverPhotoLauncher = rememberLauncherForActivityResult(
+    val directCoverPhotoPreviewFallbackLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicturePreview()
     ) { bitmap ->
         if (bitmap != null) {
             photoToEdit = bitmap
+        }
+    }
+
+    val directCoverFullPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val uri = pendingCoverPhotoUri
+        if (success && uri != null) {
+            coroutineScope.launch {
+                val bitmap = withContext(Dispatchers.IO) {
+                    GameImageRecognitionService.uriToBitmap(context, uri)
+                }
+                if (bitmap != null) {
+                    photoToEdit = bitmap
+                } else {
+                    Toast.makeText(context, "Impossible de charger la photo.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    fun launchDirectCoverCamera() {
+        val uri = CameraPhotoHelper.createTempPhotoUri(context)
+        if (uri != null) {
+            pendingCoverPhotoUri = uri
+            directCoverFullPhotoLauncher.launch(uri)
+        } else {
+            directCoverPhotoPreviewFallbackLauncher.launch(null)
+        }
+    }
+
+    val coverCameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchDirectCoverCamera()
+        } else {
+            Toast.makeText(
+                context,
+                "L'autorisation caméra est requise pour prendre une photo.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    fun requestCoverCameraAndCapture() {
+        val hasCameraPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasCameraPermission) {
+            launchDirectCoverCamera()
+        } else {
+            coverCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
@@ -167,7 +238,11 @@ fun GameFormDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (initialGame == null || initialGame.id.isBlank()) "Ajouter un jeu" else "Modifier le jeu",
+                    text = when {
+                        initialGame != null && initialGame.id.isNotBlank() -> "Modifier le jeu"
+                        isWishlist -> "Ajouter à la Wishlist"
+                        else -> "Ajouter un jeu"
+                    },
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -255,7 +330,14 @@ fun GameFormDialog(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                colors = CardDefaults.cardColors(
+                    containerColor = if (isWishlist) {
+                        AmberGold.copy(alpha = 0.12f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    }
+                ),
+                border = if (isWishlist) BorderStroke(1.dp, AmberGold.copy(alpha = 0.4f)) else null
             ) {
                 Row(
                     modifier = Modifier
@@ -264,9 +346,9 @@ fun GameFormDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isWishlist) "Mode : Wishlist / Wantlist" else "Mode : Ma Collection (Possédé)",
+                            text = if (isWishlist) "Destination : Wishlist" else "Destination : Ma Collection (Possédé)",
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
                             color = if (isWishlist) AmberGold else BrandPrimary
@@ -280,6 +362,10 @@ fun GameFormDialog(
                     Switch(
                         checked = isWishlist,
                         onCheckedChange = { isWishlist = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = AmberGold
+                        ),
                         modifier = Modifier.testTag("form_wishlist_switch")
                     )
                 }
@@ -296,6 +382,28 @@ fun GameFormDialog(
                     border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.35f))
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
+                        OutlinedTextField(
+                            value = maxTargetPriceText,
+                            onValueChange = { maxTargetPriceText = it },
+                            label = { Text("Prix max souhaité (€)", fontSize = 12.sp) },
+                            placeholder = { Text("Ex: 25", fontSize = 12.sp) },
+                            supportingText = {
+                                Text(
+                                    "Utilisé pour pré-filtrer vos recherches directes Vinted & eBay",
+                                    fontSize = 11.sp
+                                )
+                            },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("form_max_target_price_input"),
+                            shape = RoundedCornerShape(10.dp),
+                            suffix = { Text("€", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -311,13 +419,13 @@ fun GameFormDialog(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
                                     Text(
-                                        text = "Alerte de Prix Max (Vinted & eBay)",
+                                        text = "Alerte automatique Vinted & eBay",
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "Scan quotidien 1x/jour et notification si le prix est atteint",
+                                        text = "Scan quotidien et notification si le prix est atteint",
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -327,24 +435,6 @@ fun GameFormDialog(
                                 checked = isPriceAlertEnabled,
                                 onCheckedChange = { isPriceAlertEnabled = it },
                                 modifier = Modifier.testTag("form_price_alert_switch")
-                            )
-                        }
-
-                        if (isPriceAlertEnabled) {
-                            Spacer(modifier = Modifier.height(12.dp))
-                            OutlinedTextField(
-                                value = maxTargetPriceText,
-                                onValueChange = { maxTargetPriceText = it },
-                                label = { Text("Prix d'achat max souhaité (€)", fontSize = 12.sp) },
-                                placeholder = { Text("Ex: 40.0", fontSize = 12.sp) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("form_max_target_price_input"),
-                                shape = RoundedCornerShape(10.dp),
-                                prefix = { Text("🎯 ", fontSize = 13.sp) },
-                                suffix = { Text("€", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
                             )
                         }
                     }
@@ -450,7 +540,7 @@ fun GameFormDialog(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(
-                        onClick = { directCoverPhotoLauncher.launch(null) },
+                        onClick = { requestCoverCameraAndCapture() },
                         shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
                         modifier = Modifier.testTag("form_direct_cover_photo_button")
@@ -883,7 +973,11 @@ fun GameFormDialog(
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Text(
-                    text = if (initialGame == null || initialGame.id.isBlank()) "Enregistrer dans GameDex" else "Mettre à jour",
+                    text = when {
+                        initialGame != null && initialGame.id.isNotBlank() -> "Mettre à jour"
+                        isWishlist -> "Ajouter à la Wishlist"
+                        else -> "Enregistrer dans GameDex"
+                    },
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
                 )

@@ -1,9 +1,14 @@
 package com.example.ui.components
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -72,6 +77,7 @@ import com.example.ui.theme.EmeraldMint
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.filled.Crop
 import coil.request.ImageRequest
+import com.example.util.CameraPhotoHelper
 import com.example.util.GameCoverCropUtil
 import com.example.data.storage.GameCoverStorage
 import kotlinx.coroutines.Dispatchers
@@ -93,12 +99,47 @@ fun PhotoScanDialog(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     // State for Photo recognition
+    var rawCapturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var isAnalyzingPhoto by remember { mutableStateOf(false) }
     var recognizedGame by remember { mutableStateOf<GameItem?>(null) }
     var photoAiError by remember { mutableStateOf<String?>(null) }
     var isEditingCoverPhoto by remember { mutableStateOf(false) }
     var editorInitialBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var isCropBeforeAnalysis by remember { mutableStateOf(false) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+
+    fun analyzePhoto(bitmap: Bitmap, preserveUserCrop: Boolean) {
+        capturedBitmap = bitmap
+        photoAiError = null
+        recognizedGame = null
+        isAnalyzingPhoto = true
+        coroutineScope.launch {
+            try {
+                val result = GameImageRecognitionService.recognizeGameFromPhoto(
+                    context = context,
+                    bitmap = bitmap,
+                    preserveUserCrop = preserveUserCrop
+                )
+                if (result.isSuccess) {
+                    recognizedGame = result.getOrNull()
+                } else {
+                    photoAiError = result.exceptionOrNull()?.message
+                        ?: "Impossible d'identifier le jeu sur cette photo."
+                }
+            } finally {
+                isAnalyzingPhoto = false
+            }
+        }
+    }
+
+    fun openEditorForNewCapture(bitmap: Bitmap) {
+        rawCapturedBitmap = bitmap
+        capturedBitmap = bitmap
+        editorInitialBitmap = bitmap
+        isCropBeforeAnalysis = true
+        isEditingCoverPhoto = true
+    }
 
     fun applyDemoPreset(presetKey: String) {
         val item = GameImageRecognitionService.getDemoRecognitionItem(presetKey)
@@ -106,8 +147,7 @@ fun PhotoScanDialog(
         if (bmp != null) {
             coroutineScope.launch {
                 val savedUrl = withContext(Dispatchers.IO) {
-                    val cropped = GameCoverCropUtil.autoCropGameCover(bmp)
-                    GameCoverStorage.saveCoverBitmap(context, cropped, item.title)
+                    GameCoverStorage.saveCoverBitmap(context, bmp, item.title)
                 }
                 recognizedGame = if (savedUrl.isNotBlank()) item.copy(coverUrl = savedUrl) else item
                 photoAiError = null
@@ -119,9 +159,10 @@ fun PhotoScanDialog(
     }
 
     fun openCoverEditor() {
-        val currentBitmap = capturedBitmap
+        val currentBitmap = rawCapturedBitmap ?: capturedBitmap
         if (currentBitmap != null) {
             editorInitialBitmap = currentBitmap
+            isCropBeforeAnalysis = false
             isEditingCoverPhoto = true
         } else {
             val cover = recognizedGame?.coverUrl ?: return
@@ -131,6 +172,7 @@ fun PhotoScanDialog(
                 }
                 if (loaded != null) {
                     editorInitialBitmap = loaded
+                    isCropBeforeAnalysis = false
                     isEditingCoverPhoto = true
                 }
             }
@@ -138,27 +180,65 @@ fun PhotoScanDialog(
     }
 
     // Launchers
-    val takePhotoLauncher = rememberLauncherForActivityResult(
+    val takePhotoPreviewFallbackLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicturePreview()
     ) { bitmap ->
         if (bitmap != null) {
-            capturedBitmap = bitmap
-            photoAiError = null
-            recognizedGame = null
-            isAnalyzingPhoto = true
+            openEditorForNewCapture(bitmap)
+        }
+    }
+
+    val takeFullPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val uri = pendingCameraUri
+        if (success && uri != null) {
             coroutineScope.launch {
-                try {
-                    val result = GameImageRecognitionService.recognizeGameFromPhoto(context, bitmap)
-                    if (result.isSuccess) {
-                        recognizedGame = result.getOrNull()
-                    } else {
-                        photoAiError = result.exceptionOrNull()?.message
-                            ?: "Impossible d'identifier le jeu sur cette photo."
-                    }
-                } finally {
-                    isAnalyzingPhoto = false
+                val bitmap = withContext(Dispatchers.IO) {
+                    GameImageRecognitionService.uriToBitmap(context, uri)
+                }
+                if (bitmap != null) {
+                    openEditorForNewCapture(bitmap)
+                } else {
+                    photoAiError = "Impossible de charger la photo capturée."
                 }
             }
+        }
+    }
+
+    fun launchCameraCapture() {
+        val uri = CameraPhotoHelper.createTempPhotoUri(context)
+        if (uri != null) {
+            pendingCameraUri = uri
+            takeFullPhotoLauncher.launch(uri)
+        } else {
+            takePhotoPreviewFallbackLauncher.launch(null)
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchCameraCapture()
+        } else {
+            Toast.makeText(
+                context,
+                "L'autorisation caméra est requise pour prendre une photo.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    fun requestCameraAndCapture() {
+        val hasCameraPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasCameraPermission) {
+            launchCameraCapture()
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
@@ -166,28 +246,14 @@ fun PhotoScanDialog(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            photoAiError = null
-            recognizedGame = null
-            isAnalyzingPhoto = true
             coroutineScope.launch {
-                try {
-                    val bitmap = withContext(Dispatchers.IO) {
-                        GameImageRecognitionService.uriToBitmap(context, uri)
-                    }
-                    if (bitmap != null) {
-                        capturedBitmap = bitmap
-                        val result = GameImageRecognitionService.recognizeGameFromPhoto(context, bitmap)
-                        if (result.isSuccess) {
-                            recognizedGame = result.getOrNull()
-                        } else {
-                            photoAiError = result.exceptionOrNull()?.message
-                                ?: "Impossible d'identifier le jeu sur cette photo."
-                        }
-                    } else {
-                        photoAiError = "Impossible de charger l'image sélectionnée."
-                    }
-                } finally {
-                    isAnalyzingPhoto = false
+                val bitmap = withContext(Dispatchers.IO) {
+                    GameImageRecognitionService.uriToBitmap(context, uri)
+                }
+                if (bitmap != null) {
+                    openEditorForNewCapture(bitmap)
+                } else {
+                    photoAiError = "Impossible de charger l'image sélectionnée."
                 }
             }
         }
@@ -282,7 +348,7 @@ fun PhotoScanDialog(
                 ) {
                     Button(
                         onClick = {
-                            takePhotoLauncher.launch(null)
+                            requestCameraAndCapture()
                         },
                         modifier = Modifier
                             .weight(1f)
@@ -409,8 +475,7 @@ fun PhotoScanDialog(
                                             val sourceBitmap = capturedBitmap ?: return@Button
                                             coroutineScope.launch {
                                                 val savedUrl = withContext(Dispatchers.IO) {
-                                                    val cropped = GameCoverCropUtil.autoCropGameCover(sourceBitmap)
-                                                    GameCoverStorage.saveCoverBitmap(context, cropped, "Nouveau Jeu")
+                                                    GameCoverStorage.saveCoverBitmap(context, sourceBitmap, "Nouveau Jeu")
                                                 }
                                                 val fallbackGame = GameItem(
                                                     title = "",
@@ -728,27 +793,35 @@ fun PhotoScanDialog(
     if (isEditingCoverPhoto) {
         val bitmapToEdit = editorInitialBitmap ?: capturedBitmap
         if (bitmapToEdit != null) {
+            val shouldAnalyzeAfterCrop = isCropBeforeAnalysis
             CoverPhotoEditorDialog(
                 initialBitmap = bitmapToEdit,
+                confirmLabel = if (shouldAnalyzeAfterCrop) "Valider" else "Enregistrer",
                 onDismiss = {
                     isEditingCoverPhoto = false
                     editorInitialBitmap = null
+                    isCropBeforeAnalysis = false
                 },
                 onConfirm = { editedBitmap ->
                     capturedBitmap = editedBitmap
-                    val targetTitle = recognizedGame?.title ?: "photo_scan"
                     isEditingCoverPhoto = false
                     editorInitialBitmap = null
-                    coroutineScope.launch {
-                        val savedUrl = withContext(Dispatchers.IO) {
-                            GameCoverStorage.saveCoverBitmap(
-                                context,
-                                editedBitmap,
-                                targetTitle
-                            )
-                        }
-                        if (recognizedGame != null && savedUrl.isNotBlank()) {
-                            recognizedGame = recognizedGame?.copy(coverUrl = savedUrl)
+                    isCropBeforeAnalysis = false
+                    if (shouldAnalyzeAfterCrop) {
+                        analyzePhoto(editedBitmap, preserveUserCrop = true)
+                    } else {
+                        val targetTitle = recognizedGame?.title ?: "photo_scan"
+                        coroutineScope.launch {
+                            val savedUrl = withContext(Dispatchers.IO) {
+                                GameCoverStorage.saveCoverBitmap(
+                                    context,
+                                    editedBitmap,
+                                    targetTitle
+                                )
+                            }
+                            if (recognizedGame != null && savedUrl.isNotBlank()) {
+                                recognizedGame = recognizedGame?.copy(coverUrl = savedUrl)
+                            }
                         }
                     }
                 }

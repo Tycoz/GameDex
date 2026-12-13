@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
+import com.example.ui.components.ThemeQuickToggleButton
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.BrandPrimary
 import com.example.ui.theme.BrandPrimaryDark
@@ -55,7 +57,9 @@ import com.example.ui.theme.EmeraldMint
 @Composable
 fun SignInScreen(
     onAuthSuccess: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isDarkTheme: Boolean = false,
+    onToggleTheme: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -81,6 +85,18 @@ fun SignInScreen(
                 ),
             contentAlignment = Alignment.Center
         ) {
+            if (onToggleTheme != null) {
+                ThemeQuickToggleButton(
+                    isDarkTheme = isDarkTheme,
+                    onToggle = onToggleTheme,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(16.dp)
+                        .testTag("signin_theme_toggle")
+                )
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

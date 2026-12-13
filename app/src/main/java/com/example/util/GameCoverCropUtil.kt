@@ -258,4 +258,146 @@ object GameCoverCropUtil {
             Bitmap.createBitmap(bitmap, 0, startY, bitmap.width, targetHeight)
         }
     }
+
+    /**
+     * Non-destructive smart auto-crop detection returning a normalized [CropRect]
+     * so the interactive crop handles can snap to the detected game cover edges.
+     */
+    fun detectAutoCropRect(bitmap: Bitmap): CropRect {
+        val width = bitmap.width
+        val height = bitmap.height
+        if (width <= 20 || height <= 20) return CropRect()
+
+        val cornerPixels = intArrayOf(
+            bitmap.getPixel(0, 0),
+            bitmap.getPixel(width - 1, 0),
+            bitmap.getPixel(0, height - 1),
+            bitmap.getPixel(width - 1, height - 1)
+        )
+        val threshold = 35
+        fun isBackground(pixel: Int): Boolean {
+            return cornerPixels.any { corner ->
+                val dr = abs(Color.red(pixel) - Color.red(corner))
+                val dg = abs(Color.green(pixel) - Color.green(corner))
+                val db = abs(Color.blue(pixel) - Color.blue(corner))
+                (dr + dg + db) / 3 < threshold
+            }
+        }
+
+        var top = 0
+        var bottom = height - 1
+        var left = 0
+        var right = width - 1
+
+        val scanStepX = max(1, width / 25)
+        val scanStepY = max(1, height / 25)
+        val rowBuffer = IntArray(width)
+        val colBuffer = IntArray(height)
+
+        topScan@ for (y in 0 until height / 3) {
+            bitmap.getPixels(rowBuffer, 0, width, 0, y, width, 1)
+            var nonBg = 0
+            for (x in 0 until width step scanStepX) if (!isBackground(rowBuffer[x])) nonBg++
+            if (nonBg >= 3) {
+                top = max(0, y - 2)
+                break@topScan
+            }
+        }
+        bottomScan@ for (y in height - 1 downTo height * 2 / 3) {
+            bitmap.getPixels(rowBuffer, 0, width, 0, y, width, 1)
+            var nonBg = 0
+            for (x in 0 until width step scanStepX) if (!isBackground(rowBuffer[x])) nonBg++
+            if (nonBg >= 3) {
+                bottom = min(height - 1, y + 2)
+                break@bottomScan
+            }
+        }
+        leftScan@ for (x in 0 until width / 3) {
+            bitmap.getPixels(colBuffer, 0, 1, x, 0, 1, height)
+            var nonBg = 0
+            for (y in 0 until height step scanStepY) if (!isBackground(colBuffer[y])) nonBg++
+            if (nonBg >= 3) {
+                left = max(0, x - 2)
+                break@leftScan
+            }
+        }
+        rightScan@ for (x in width - 1 downTo width * 2 / 3) {
+            bitmap.getPixels(colBuffer, 0, 1, x, 0, 1, height)
+            var nonBg = 0
+            for (y in 0 until height step scanStepY) if (!isBackground(colBuffer[y])) nonBg++
+            if (nonBg >= 3) {
+                right = min(width - 1, x + 2)
+                break@rightScan
+            }
+        }
+
+        val detectedW = right - left + 1
+        val detectedH = bottom - top + 1
+        if (detectedW > width * 0.30f && detectedH > height * 0.30f &&
+            (detectedW < width * 0.98f || detectedH < height * 0.98f)
+        ) {
+            return CropRect(
+                left = left.toFloat() / width.toFloat(),
+                top = top.toFloat() / height.toFloat(),
+                right = (right + 1).toFloat() / width.toFloat(),
+                bottom = (bottom + 1).toFloat() / height.toFloat()
+            ).normalized()
+        }
+
+        val currentRatio = width.toFloat() / height.toFloat()
+        return when {
+            currentRatio > 1.25f -> CropGeometry.fitAspectRatio(currentRatio, 0.78f)
+            currentRatio < 0.55f -> CropGeometry.fitAspectRatio(currentRatio, 0.70f)
+            else -> CropRect()
+        }
+    }
+
+    /**
+     * Renders the exact WYSIWYG result of applying a fine straighten rotation ([fineAngleDegrees])
+     * with automatic corner-fill zoom and cropping to normalized [cropRect] on [source].
+     */
+    fun applyCropAndTransform(
+        source: Bitmap,
+        fineAngleDegrees: Float,
+        cropRect: CropRect
+    ): Bitmap {
+        val w = source.width
+        val h = source.height
+        if (w <= 2 || h <= 2) return source
+
+        val safeRect = cropRect.normalized()
+        val cropX = (safeRect.left * w).toInt().coerceIn(0, w - 1)
+        val cropY = (safeRect.top * h).toInt().coerceIn(0, h - 1)
+        val cropRight = (safeRect.right * w).toInt().coerceIn(cropX + 1, w)
+        val cropBottom = (safeRect.bottom * h).toInt().coerceIn(cropY + 1, h)
+        val cropW = (cropRight - cropX).coerceAtLeast(1)
+        val cropH = (cropBottom - cropY).coerceAtLeast(1)
+
+        if (abs(fineAngleDegrees) < 0.05f) {
+            if (cropX == 0 && cropY == 0 && cropW == w && cropH == h) {
+                return source
+            }
+            return Bitmap.createBitmap(source, cropX, cropY, cropW, cropH)
+        }
+
+        val autoScale = CropGeometry.autoZoomForRotation(
+            imageWidth = w.toFloat(),
+            imageHeight = h.toFloat(),
+            angleDegrees = fineAngleDegrees
+        )
+
+        val output = Bitmap.createBitmap(cropW, cropH, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(output)
+        val matrix = android.graphics.Matrix().apply {
+            postTranslate(-w / 2f, -h / 2f)
+            postScale(autoScale, autoScale)
+            postRotate(fineAngleDegrees)
+            postTranslate(w / 2f - cropX, h / 2f - cropY)
+        }
+        val paint = android.graphics.Paint(
+            android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG
+        )
+        canvas.drawBitmap(source, matrix, paint)
+        return output
+    }
 }

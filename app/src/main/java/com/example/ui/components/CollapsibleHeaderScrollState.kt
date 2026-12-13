@@ -123,3 +123,41 @@ fun rememberCollapsibleHeaderScrollState(
 
     return state
 }
+
+@Composable
+fun rememberCollapsibleHeaderScrollState(
+    listState: LazyListState,
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
+    isGridActive: Boolean,
+    thresholdPx: Float = 24f
+): CollapsibleHeaderScrollState {
+    val state = remember(thresholdPx) {
+        CollapsibleHeaderScrollState(thresholdPx = thresholdPx)
+    }
+
+    LaunchedEffect(listState, gridState, isGridActive, state) {
+        if (isGridActive) {
+            var prevIndex = gridState.firstVisibleItemIndex
+            var prevOffset = gridState.firstVisibleItemScrollOffset
+            snapshotFlow {
+                gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+            }.collect { (newIndex, newOffset) ->
+                state.onListOffsetChanged(prevIndex, prevOffset, newIndex, newOffset)
+                prevIndex = newIndex
+                prevOffset = newOffset
+            }
+        } else {
+            var prevIndex = listState.firstVisibleItemIndex
+            var prevOffset = listState.firstVisibleItemScrollOffset
+            snapshotFlow {
+                listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+            }.collect { (newIndex, newOffset) ->
+                state.onListOffsetChanged(prevIndex, prevOffset, newIndex, newOffset)
+                prevIndex = newIndex
+                prevOffset = newOffset
+            }
+        }
+    }
+
+    return state
+}

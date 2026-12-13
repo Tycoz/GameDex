@@ -48,9 +48,13 @@ import coil.request.ImageRequest
 import com.example.data.model.GameItem
 import com.example.data.model.priceAlert
 import com.example.ui.theme.AmberGold
+import com.example.ui.theme.AmberGoldDarkText
 import com.example.ui.theme.BrandPrimary
+import com.example.ui.theme.DealTealDarkText
+import com.example.ui.theme.DealTealLightText
 import com.example.ui.theme.EmeraldMint
 import com.example.ui.theme.GoodCondition
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LooseAccent
 import com.example.ui.theme.MintCondition
 import com.example.ui.theme.SealedAccent
@@ -82,6 +86,9 @@ fun GameCard(
     val wishlistAlert = remember(game.isWishlist, game.notes) {
         if (game.isWishlist) game.priceAlert else null
     }
+    val isDark = LocalIsDarkTheme.current
+    val dealTextColor = if (isDark) DealTealDarkText else DealTealLightText
+    val amberBadgeTextColor = if (isDark) AmberGold else AmberGoldDarkText
 
     Card(
         modifier = modifier
@@ -320,7 +327,7 @@ fun GameCard(
                                         text = "🔥 ${String.format(Locale.FRANCE, "%.2f", deal.price)} € (${deal.platform})",
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = DealBadgeTextColor,
+                                        color = dealTextColor,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                     )
                                 }
@@ -342,7 +349,7 @@ fun GameCard(
                                         text = "🎯 Max: ${String.format(Locale.FRANCE, "%.2f", maxPrice)} €",
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = AmberGold,
+                                        color = amberBadgeTextColor,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                     )
                                 }
@@ -364,7 +371,7 @@ fun GameCard(
                                     text = "En Wishlist",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = AmberGold,
+                                    color = amberBadgeTextColor,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
@@ -377,7 +384,6 @@ fun GameCard(
 }
 
 private val DealBadgeBgColor = Color(0xFF09B1BA).copy(alpha = 0.18f)
-private val DealBadgeTextColor = Color(0xFF0F766E)
 
 private val NintendoColor = Color(0xFFE52521)
 private val PlayStationColor = Color(0xFF003791)

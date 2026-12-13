@@ -8,7 +8,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,22 +23,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.OpenInBrowser
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,15 +41,11 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import android.content.Context
-import android.content.SharedPreferences
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -68,17 +57,24 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
-import com.example.data.marketplace.MarketplacePreferencesManager
-import com.example.data.model.ConsoleCatalog
 import com.example.data.model.GameItem
 import com.example.data.model.detectedDeal
 import com.example.data.model.maxTargetPrice
 import com.example.ui.UiState
-import com.example.ui.components.ConsolePickerSheet
-import com.example.ui.components.GameCard
+import com.example.ui.components.ConsoleFilterBottomSheet
+import com.example.ui.components.ConsoleFilterPillButton
+import com.example.ui.components.ConsoleFilterSummary
+import com.example.ui.components.WishlistCoverQuickEditSheet
+import com.example.ui.components.WishlistGameCard
+import com.example.ui.components.WishlistMaxPriceDialog
 import com.example.ui.components.rememberCollapsibleHeaderScrollState
 import com.example.ui.theme.AmberGold
-import com.example.worker.WishlistWorkScheduler
+import com.example.ui.theme.BrandPrimary
+import com.example.ui.theme.DealTealDarkSubtext
+import com.example.ui.theme.DealTealDarkText
+import com.example.ui.theme.DealTealLightSubtext
+import com.example.ui.theme.DealTealLightText
+import com.example.ui.theme.LocalIsDarkTheme
 import java.util.Locale
 
 @Composable
@@ -90,45 +86,26 @@ fun WishlistTab(
     onPlatformSelect: (String) -> Unit,
     onGameClick: (GameItem) -> Unit,
     onToggleWishlist: (GameItem) -> Unit,
-    onOpenMarketplaceSheet: () -> Unit = {},
+    onUpdateMaxPrice: (GameItem, Double, Boolean) -> Unit = { _, _, _ -> },
+    onEditGame: (GameItem) -> Unit = onGameClick,
+    onUpdateGameCover: (GameItem, String) -> Unit = { _, _ -> },
+    consoleSummary: ConsoleFilterSummary? = null,
     modifier: Modifier = Modifier
 ) {
-    var isConsolePickerOpen by remember { mutableStateOf(false) }
+    var isConsoleFilterSheetOpen by remember { mutableStateOf(false) }
+    var gameForPriceEdit by remember { mutableStateOf<GameItem?>(null) }
+    var gameForCoverEdit by remember { mutableStateOf<GameItem?>(null) }
+    val isDark = LocalIsDarkTheme.current
+    val dealPrimaryTextColor = if (isDark) DealTealDarkText else DealTealLightText
+    val dealSecondaryTextColor = if (isDark) DealTealDarkSubtext else DealTealLightSubtext
     val context = LocalContext.current
-    val prefsManager = remember(context) { MarketplacePreferencesManager(context) }
-    var connectedCount by remember(prefsManager) { mutableIntStateOf(prefsManager.connectedAccountsCount) }
 
-    DisposableEffect(context, prefsManager) {
-        val sharedPrefs = context.applicationContext.getSharedPreferences("marketplace_accounts_prefs", Context.MODE_PRIVATE)
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-            connectedCount = prefsManager.connectedAccountsCount
-        }
-        sharedPrefs.registerOnSharedPreferenceChangeListener(listener)
-        onDispose {
-            sharedPrefs.unregisterOnSharedPreferenceChangeListener(listener)
-        }
-    }
-
-    val wishlistPlatforms = remember(state) {
+    val effectiveConsoleSummary = consoleSummary ?: remember(state) {
         if (state is UiState.Success) {
-            state.data.map { it.platform }.filter { it.isNotBlank() }.distinct()
+            ConsoleFilterSummary.fromGames(state.data)
         } else {
-            emptyList()
+            ConsoleFilterSummary()
         }
-    }
-
-    val displayedPlatforms = remember(wishlistPlatforms, selectedPlatform) {
-        val list = mutableListOf("Toutes")
-        if (selectedPlatform != "Toutes" && !list.contains(selectedPlatform)) {
-            list.add(selectedPlatform)
-        }
-        wishlistPlatforms.forEach { p ->
-            if (!list.contains(p)) list.add(p)
-        }
-        ConsoleCatalog.popularPlatforms.forEach { p ->
-            if (!list.contains(p)) list.add(p)
-        }
-        list.take(16)
     }
 
     val listState = rememberLazyListState()
@@ -182,120 +159,29 @@ fun WishlistTab(
             )
         }
 
-        // Collapsible Filter & Marketplace Rows (hide when scrolling down, reappear when scrolling up)
+        // Collapsible Console Filter Row (aligned 100% with search bar above and summary banner below)
         AnimatedVisibility(
             visible = showHeaderRows,
             enter = expandVertically(animationSpec = tween(220)) + fadeIn(animationSpec = tween(220)),
             exit = shrinkVertically(animationSpec = tween(220)) + fadeOut(animationSpec = tween(180))
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                // Platform Filter Chips Row
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Button to open full Wikipedia consoles picker
-                    FilterChip(
-                        selected = selectedPlatform != "Toutes" && !ConsoleCatalog.popularPlatforms.contains(selectedPlatform),
-                        onClick = { isConsolePickerOpen = true },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.SportsEsports,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = AmberGold
-                            )
-                        },
-                        label = { Text("Toutes les consoles (${ConsoleCatalog.allConsoles.size})", fontSize = 12.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = AmberGold.copy(alpha = 0.12f),
-                            labelColor = Color(0xFFB45309)
-                        ),
-                        modifier = Modifier.testTag("wishlist_open_consoles_picker")
-                    )
-
-                    displayedPlatforms.forEach { platform ->
-                        val isSelected = selectedPlatform == platform
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { onPlatformSelect(platform) },
-                            label = { Text(platform, fontSize = 12.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = AmberGold,
-                                selectedLabelColor = Color.Black
-                            ),
-                            modifier = Modifier.testTag("wishlist_chip_platform_$platform")
-                        )
-                    }
-                }
-
-                // Vinted & eBay Quick Access and Manual Price Check Bar
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Surface(
-                        onClick = onOpenMarketplaceSheet,
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (connectedCount > 0) Color(0xFF09B1BA).copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.testTag("btn_wishlist_marketplace_accounts")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Link,
-                                contentDescription = null,
-                                tint = if (connectedCount > 0) Color(0xFF09B1BA) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (connectedCount > 0) "Vinted & eBay ($connectedCount liés)" else "Brancher Vinted / eBay",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (connectedCount > 0) Color(0xFF0F766E) else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    Surface(
-                        onClick = {
-                            WishlistWorkScheduler.triggerImmediatePriceCheck(context)
-                            Toast.makeText(context, "Scan Vinted & eBay lancé en arrière-plan...", Toast.LENGTH_SHORT).show()
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        color = AmberGold.copy(alpha = 0.15f),
-                        modifier = Modifier.testTag("btn_wishlist_scan_now")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = null,
-                                tint = AmberGold,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "Vérifier les prix",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = AmberGold
-                            )
-                        }
-                    }
-                }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ConsoleFilterPillButton(
+                    selectedPlatform = selectedPlatform,
+                    summary = effectiveConsoleSummary,
+                    onOpenSheet = { isConsoleFilterSheetOpen = true },
+                    onClearFilter = { onPlatformSelect(ConsoleFilterSummary.ALL_PLATFORMS) },
+                    accentColor = BrandPrimary,
+                    activeContentColor = Color.White,
+                    testTagPrefix = "wishlist",
+                    fillWidth = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
 
@@ -342,13 +228,13 @@ fun WishlistTab(
                             ) {
                                 Column {
                                     Text(
-                                        text = "Wishlist / Wantlist",
+                                        text = "Résumé des recherches",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = AmberGold
                                     )
                                     Text(
-                                        text = "${games.size} jeux recherchés",
+                                        text = if (games.size <= 1) "${games.size} jeu recherché" else "${games.size} jeux recherchés",
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
@@ -391,7 +277,7 @@ fun WishlistTab(
                                             Icon(
                                                 imageVector = Icons.Default.NotificationsActive,
                                                 contentDescription = null,
-                                                tint = Color(0xFF0F766E),
+                                                tint = dealPrimaryTextColor,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
@@ -399,7 +285,7 @@ fun WishlistTab(
                                                 text = "🔥 ${detectedDeals.size} bonne(s) affaire(s) sous votre prix max !",
                                                 fontSize = 13.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color(0xFF0F766E)
+                                                color = dealPrimaryTextColor
                                             )
                                         }
                                     }
@@ -431,10 +317,10 @@ fun WishlistTab(
                                                         gameWithDeal.maxTargetPrice
                                                     ),
                                                     fontSize = 11.sp,
-                                                    color = Color(0xFF115E59)
+                                                    color = dealSecondaryTextColor
                                                 )
                                             }
-                                            if (deal.url.isNotBlank()) {
+                                            if (deal.url.startsWith("https://", ignoreCase = true) || deal.url.startsWith("http://", ignoreCase = true)) {
                                                 Surface(
                                                     onClick = {
                                                         try {
@@ -490,10 +376,12 @@ fun WishlistTab(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             items(games, key = { it.id.ifBlank { "${it.title}_${it.platform}_${it.completeness}" } }) { game ->
-                                GameCard(
+                                WishlistGameCard(
                                     game = game,
                                     onClick = { onGameClick(game) },
-                                    onToggleWishlist = { onToggleWishlist(game) }
+                                    onToggleWishlist = { onToggleWishlist(game) },
+                                    onEditMaxPrice = { gameForPriceEdit = game },
+                                    onEditCover = { gameForCoverEdit = game }
                                 )
                             }
                         }
@@ -503,13 +391,36 @@ fun WishlistTab(
         }
     }
 
-    if (isConsolePickerOpen) {
-        ConsolePickerSheet(
-            selectedPlatformName = selectedPlatform,
-            onDismiss = { isConsolePickerOpen = false },
-            onConsoleSelected = { console ->
-                onPlatformSelect(console.name)
+    if (isConsoleFilterSheetOpen) {
+        ConsoleFilterBottomSheet(
+            selectedPlatform = selectedPlatform,
+            summary = effectiveConsoleSummary,
+            onSelectPlatform = onPlatformSelect,
+            onDismiss = { isConsoleFilterSheetOpen = false },
+            accentColor = BrandPrimary
+        )
+    }
+
+    gameForPriceEdit?.let { targetGame ->
+        WishlistMaxPriceDialog(
+            game = targetGame,
+            onDismiss = { gameForPriceEdit = null },
+            onSave = { newMaxPrice, alertEnabled ->
+                onUpdateMaxPrice(targetGame, newMaxPrice, alertEnabled)
+                gameForPriceEdit = null
             }
+        )
+    }
+
+    gameForCoverEdit?.let { targetGame ->
+        WishlistCoverQuickEditSheet(
+            game = targetGame,
+            onDismiss = { gameForCoverEdit = null },
+            onCoverUpdated = { newCoverUrl ->
+                onUpdateGameCover(targetGame, newCoverUrl)
+            },
+            onOpenGameDetail = { onGameClick(targetGame) },
+            onOpenEditForm = { onEditGame(targetGame) }
         )
     }
 }

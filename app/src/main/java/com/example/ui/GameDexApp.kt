@@ -23,6 +23,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,10 +52,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.GameItem
+import com.example.data.theme.AppThemeMode
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material.icons.filled.Link
 import androidx.compose.ui.platform.LocalContext
 import com.example.notification.PriceChartingNotificationHelper
 import com.example.notification.WishlistNotificationHelper
@@ -63,8 +64,8 @@ import com.example.ui.components.GameDetailSheet
 import com.example.ui.components.GameFormDialog
 import com.example.ui.components.GameScraperSheet
 import com.example.ui.components.ImportCollectionSheet
-import com.example.ui.components.MarketplaceAccountsSheet
 import com.example.ui.components.QrScanDialog
+import com.example.ui.components.ThemeModeMenuSelector
 import com.example.worker.MonthlyPriceUpdateScheduler
 import com.example.worker.WishlistWorkScheduler
 import com.example.ui.tabs.CollectionTab
@@ -81,11 +82,15 @@ import com.google.firebase.auth.auth
 fun GameDexApp(
     viewModel: GameDexViewModel,
     onSignOut: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    onThemeModeChange: (AppThemeMode) -> Unit = {}
 ) {
     val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
     val collectionState by viewModel.filteredCollection.collectAsStateWithLifecycle()
     val wishlistState by viewModel.filteredWishlist.collectAsStateWithLifecycle()
+    val collectionConsoleSummary by viewModel.collectionConsoleSummary.collectAsStateWithLifecycle()
+    val wishlistConsoleSummary by viewModel.wishlistConsoleSummary.collectAsStateWithLifecycle()
     val allGamesForStats by viewModel.allGamesForStats.collectAsStateWithLifecycle()
 
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -107,7 +112,6 @@ fun GameDexApp(
     var isExportSheetOpen by remember { mutableStateOf(false) }
     var isImportSheetOpen by remember { mutableStateOf(false) }
     var isScraperSheetOpen by remember { mutableStateOf(false) }
-    var isMarketplaceSheetOpen by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -246,6 +250,14 @@ fun GameDexApp(
                                 },
                                 onClick = {}
                             )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            ThemeModeMenuSelector(
+                                themeMode = themeMode,
+                                onSelectThemeMode = { selectedMode ->
+                                    onThemeModeChange(selectedMode)
+                                }
+                            )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             DropdownMenuItem(
                                 text = {
                                     Text("Scrapper un jeu (Jaquette & Infos)")
@@ -296,23 +308,6 @@ fun GameDexApp(
                                     isExportSheetOpen = true
                                 },
                                 modifier = Modifier.testTag("menu_export_csv")
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text("Comptes Vinted & eBay (Alertes)")
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.Link,
-                                        contentDescription = null,
-                                        tint = AmberGold
-                                    )
-                                },
-                                onClick = {
-                                    userMenuExpanded = false
-                                    isMarketplaceSheetOpen = true
-                                },
-                                modifier = Modifier.testTag("menu_marketplace_accounts")
                             )
                             DropdownMenuItem(
                                 text = {
@@ -395,7 +390,7 @@ fun GameDexApp(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
-                        contentDescription = "Ajouter un jeu"
+                        contentDescription = if (currentTab == 1) "Ajouter un jeu à la Wishlist" else "Ajouter un jeu"
                     )
                 }
             }
@@ -409,6 +404,7 @@ fun GameDexApp(
             when (currentTab) {
                 0 -> CollectionTab(
                     state = collectionState,
+                    consoleSummary = collectionConsoleSummary,
                     searchQuery = searchQuery,
                     onSearchChange = viewModel::setSearchQuery,
                     selectedPlatform = selectedPlatform,
@@ -430,18 +426,27 @@ fun GameDexApp(
                 )
                 1 -> WishlistTab(
                     state = wishlistState,
+                    consoleSummary = wishlistConsoleSummary,
                     searchQuery = searchQuery,
                     onSearchChange = viewModel::setSearchQuery,
                     selectedPlatform = selectedPlatform,
                     onPlatformSelect = viewModel::setSelectedPlatform,
                     onGameClick = viewModel::openGameDetail,
                     onToggleWishlist = viewModel::toggleWishlist,
-                    onOpenMarketplaceSheet = { isMarketplaceSheetOpen = true }
+                    onUpdateMaxPrice = { game, maxPrice, alertEnabled ->
+                        viewModel.updateWishlistMaxPrice(game, maxPrice, alertEnabled)
+                    },
+                    onEditGame = viewModel::openEditGameForm,
+                    onUpdateGameCover = { game, newCoverUrl ->
+                        viewModel.saveGame(game.copy(coverUrl = newCoverUrl))
+                    }
                 )
                 2 -> StatsTab(
                     allGames = allGamesForStats,
                     isPriceUpdating = isPriceUpdating,
-                    onRefreshPrices = { viewModel.refreshAllGamePricesFromPriceCharting(context) }
+                    onRefreshPrices = { viewModel.refreshAllGamePricesFromPriceCharting(context) },
+                    themeMode = themeMode,
+                    onThemeModeChange = onThemeModeChange
                 )
             }
         }
@@ -462,6 +467,9 @@ fun GameDexApp(
                 viewModel.updateSingleGamePriceFromPriceCharting(g) {
                     onDone()
                 }
+            },
+            onUpdateMaxPrice = { g, maxPrice, alertEnabled ->
+                viewModel.updateWishlistMaxPrice(g, maxPrice, alertEnabled)
             }
         )
     }
@@ -470,6 +478,7 @@ fun GameDexApp(
     if (isFormOpen) {
         GameFormDialog(
             initialGame = gameForEditing,
+            defaultIsWishlist = currentTab == 1,
             onDismiss = viewModel::closeFormDialog,
             onSave = viewModel::saveGame
         )
@@ -481,7 +490,9 @@ fun GameDexApp(
             onDismiss = { isGlobalQrScanOpen = false },
             onGameScanned = { scannedGame ->
                 isGlobalQrScanOpen = false
-                viewModel.openNewGameForm(scannedGame)
+                viewModel.openNewGameForm(
+                    scannedGame.copy(isWishlist = currentTab == 1)
+                )
             }
         )
     }
@@ -519,16 +530,6 @@ fun GameDexApp(
             },
             onCustomizeGame = { scrapedGame ->
                 viewModel.openNewGameForm(scrapedGame)
-            }
-        )
-    }
-
-    // Vinted & eBay Accounts Sheet (Daily Price Alerts)
-    if (isMarketplaceSheetOpen) {
-        MarketplaceAccountsSheet(
-            onDismiss = { isMarketplaceSheetOpen = false },
-            onImmediateCheckRequested = {
-                // Background scan triggered
             }
         )
     }

@@ -1,9 +1,12 @@
 package com.example
 
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -20,6 +23,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.repository.GameRepository
+import com.example.data.theme.AppThemeMode
+import com.example.data.theme.ThemePreferencesManager
 import com.example.ui.GameDexApp
 import com.example.ui.GameDexViewModel
 import com.example.ui.auth.AuthManager
@@ -35,12 +40,49 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         setContent {
-            MyApplicationTheme {
+            var themeMode by remember {
+                mutableStateOf(ThemePreferencesManager.getThemeMode(applicationContext))
+            }
+            val systemDark = isSystemInDarkTheme()
+            val isDarkTheme = ThemePreferencesManager.resolveIsDarkTheme(themeMode, systemDark)
+
+            DisposableEffect(isDarkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (isDarkTheme) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (isDarkTheme) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    }
+                )
+                onDispose { }
+            }
+
+            val onThemeModeChange: (AppThemeMode) -> Unit = { newMode ->
+                themeMode = newMode
+                ThemePreferencesManager.setThemeMode(applicationContext, newMode)
+            }
+
+            val onQuickToggleTheme: () -> Unit = {
+                val nextMode = ThemePreferencesManager.nextQuickToggleMode(themeMode, systemDark)
+                onThemeModeChange(nextMode)
+            }
+
+            MyApplicationTheme(darkTheme = isDarkTheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    AppNavigationRoot()
+                    AppNavigationRoot(
+                        themeMode = themeMode,
+                        isDarkTheme = isDarkTheme,
+                        onThemeModeChange = onThemeModeChange,
+                        onQuickToggleTheme = onQuickToggleTheme
+                    )
                 }
             }
         }
@@ -48,7 +90,12 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun AppNavigationRoot() {
+fun AppNavigationRoot(
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    isDarkTheme: Boolean = false,
+    onThemeModeChange: (AppThemeMode) -> Unit = {},
+    onQuickToggleTheme: () -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
@@ -87,7 +134,9 @@ fun AppNavigationRoot() {
         SignInScreen(
             onAuthSuccess = {
                 currentUser = firebaseAuth?.currentUser
-            }
+            },
+            isDarkTheme = isDarkTheme,
+            onToggleTheme = onQuickToggleTheme
         )
     } else {
         val userUid = user.uid
@@ -99,6 +148,8 @@ fun AppNavigationRoot() {
 
         GameDexApp(
             viewModel = viewModel,
+            themeMode = themeMode,
+            onThemeModeChange = onThemeModeChange,
             onSignOut = {
                 AuthManager.signOut(
                     context = context,

@@ -119,7 +119,8 @@ object GameImageRecognitionService {
      */
     suspend fun recognizeGameFromPhoto(
         context: Context?,
-        bitmap: Bitmap
+        bitmap: Bitmap,
+        preserveUserCrop: Boolean = false
     ): Result<GameItem> = withContext(Dispatchers.IO) {
         val apiKey = try {
             BuildConfig.GEMINI_API_KEY
@@ -208,7 +209,7 @@ object GameImageRecognitionService {
                 }
 
                 val respString = response.body?.string() ?: ""
-                parseGeminiResponse(context, bitmap, respString)
+                parseGeminiResponse(context, bitmap, respString, preserveUserCrop)
             }
             Result.success(parsedGame)
         } catch (e: CancellationException) {
@@ -223,9 +224,14 @@ object GameImageRecognitionService {
      * Overload without Context for backward compatibility / testing.
      */
     suspend fun recognizeGameFromPhoto(bitmap: Bitmap): Result<GameItem> =
-        recognizeGameFromPhoto(null, bitmap)
+        recognizeGameFromPhoto(null, bitmap, false)
 
-    private fun parseGeminiResponse(context: Context?, originalBitmap: Bitmap, jsonString: String): GameItem {
+    private fun parseGeminiResponse(
+        context: Context?,
+        originalBitmap: Bitmap,
+        jsonString: String,
+        preserveUserCrop: Boolean = false
+    ): GameItem {
         val root = JSONObject(jsonString)
         val candidates = root.optJSONArray("candidates")
         val firstCandidate = candidates?.optJSONObject(0)
@@ -251,9 +257,11 @@ object GameImageRecognitionService {
         val estimatedValue = data.optDouble("estimatedValue", 40.0)
         val notes = data.optString("notes", "Identifié automatiquement par IA visuelle (pochette/cartouche)")
 
-        // Auto-crop cover art using AI bounding box or smart heuristic
+        // Keep user's manual crop when already cropped; otherwise auto-crop using AI box or heuristic
         val boxArray = data.optJSONArray("cover_box")
-        val croppedBitmap = if (boxArray != null && boxArray.length() == 4) {
+        val croppedBitmap = if (preserveUserCrop) {
+            originalBitmap
+        } else if (boxArray != null && boxArray.length() == 4) {
             val ymin = boxArray.optInt(0, 0)
             val xmin = boxArray.optInt(1, 0)
             val ymax = boxArray.optInt(2, 1000)

@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SportsEsports
@@ -47,6 +48,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.GameItem
 import com.example.data.pricecharting.PriceChartingPreferenceManager
+import com.example.data.theme.AppThemeMode
+import com.example.ui.components.ThemeModeSegmentedSelector
 import com.example.ui.components.getCompletenessColor
 import com.example.ui.components.getPlatformColor
 import com.example.ui.theme.AmberGold
@@ -59,6 +62,8 @@ fun StatsTab(
     allGames: List<GameItem>,
     isPriceUpdating: Boolean = false,
     onRefreshPrices: () -> Unit = {},
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    onThemeModeChange: (AppThemeMode) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -553,6 +558,59 @@ fun StatsTab(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // Section: Interface Appearance (Light / Dark / System)
+        item(key = "appearance") {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("stats_appearance_card"),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(BrandPrimary.copy(alpha = 0.15f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Palette,
+                                contentDescription = null,
+                                tint = BrandPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "Apparence de l'interface",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Choisissez entre mode clair, mode sombre ou thème système",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    ThemeModeSegmentedSelector(
+                        themeMode = themeMode,
+                        onSelectThemeMode = onThemeModeChange,
+                        tagPrefix = "stats_theme_option"
+                    )
                 }
             }
         }

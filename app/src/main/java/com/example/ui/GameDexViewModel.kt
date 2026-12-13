@@ -6,8 +6,11 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.ai.PriceChartingScraper
 import com.example.data.model.GameItem
+import com.example.data.model.priceAlert
+import com.example.data.model.withPriceAlert
 import com.example.data.pricecharting.PriceChartingPreferenceManager
 import com.example.data.repository.GameRepository
+import com.example.ui.components.ConsoleFilterSummary
 import com.example.worker.MonthlyPriceUpdateWorker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -150,6 +153,35 @@ class GameDexViewModel(private val repository: GameRepository) : ViewModel() {
         initialValue = UiState.Loading
     )
 
+    // Dynamic console counts for Collection (intersected with completeness filter, independent of selected platform)
+    val collectionConsoleSummary: StateFlow<ConsoleFilterSummary> = combine(
+        rawCollectionFlow,
+        _selectedCompleteness
+    ) { state, completeness ->
+        when (state) {
+            is UiState.Success -> ConsoleFilterSummary.fromGames(state.data, completeness)
+            else -> ConsoleFilterSummary()
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = ConsoleFilterSummary()
+    )
+
+    // Dynamic console counts for Wishlist (independent of selected platform)
+    val wishlistConsoleSummary: StateFlow<ConsoleFilterSummary> = rawWishlistFlow
+        .map { state ->
+            when (state) {
+                is UiState.Success -> ConsoleFilterSummary.fromGames(state.data)
+                else -> ConsoleFilterSummary()
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = ConsoleFilterSummary()
+        )
+
     private fun applyFiltersAndSort(
         list: List<GameItem>,
         query: String,
@@ -261,6 +293,17 @@ class GameDexViewModel(private val repository: GameRepository) : ViewModel() {
                 }
             }
         }
+    }
+
+    fun updateWishlistMaxPrice(game: GameItem, newMaxPrice: Double, alertEnabled: Boolean? = null) {
+        val safeMax = if (newMaxPrice.isFinite()) newMaxPrice.coerceAtLeast(0.0) else 0.0
+        val existingAlert = game.priceAlert
+        val updatedAlert = existingAlert.copy(
+            maxTargetPrice = safeMax,
+            isEnabled = (alertEnabled ?: existingAlert.isEnabled) && safeMax > 0.0
+        )
+        val updatedGame = game.withPriceAlert(updatedAlert)
+        saveGame(updatedGame)
     }
 
     fun deleteGame(gameId: String) {

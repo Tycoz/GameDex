@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.TravelExplore
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -73,8 +75,14 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.model.GameItem
 import com.example.ui.theme.AmberGold
+import com.example.ui.theme.AmberGoldDarkText
 import com.example.ui.theme.BrandPrimary
+import com.example.ui.theme.DealTealDarkSubtext
+import com.example.ui.theme.DealTealDarkText
+import com.example.ui.theme.DealTealLightSubtext
+import com.example.ui.theme.DealTealLightText
 import com.example.ui.theme.EmeraldMint
+import com.example.ui.theme.LocalIsDarkTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,10 +92,13 @@ fun GameDetailSheet(
     onEdit: (GameItem) -> Unit,
     onToggleWishlist: (GameItem) -> Unit,
     onDelete: (String) -> Unit,
-    onUpdatePriceCharting: (GameItem, () -> Unit) -> Unit = { _, done -> done() }
+    onUpdatePriceCharting: (GameItem, () -> Unit) -> Unit = { _, done -> done() },
+    onUpdateMaxPrice: (GameItem, Double, Boolean) -> Unit = { _, _, _ -> }
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showFullScreenCover by remember { mutableStateOf(false) }
+    var showQuickPriceDialog by remember { mutableStateOf(false) }
     var isScraping by remember { mutableStateOf(false) }
     var isUpdatingPrice by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -113,6 +124,10 @@ fun GameDetailSheet(
         if (game.isWishlist) game.priceAlert else null
     }
     val cleanNotesText = remember(game.notes) { game.cleanNotes }
+    val isDark = LocalIsDarkTheme.current
+    val amberBadgeTextColor = if (isDark) AmberGold else AmberGoldDarkText
+    val dealPrimaryTextColor = if (isDark) DealTealDarkText else DealTealLightText
+    val dealSecondaryTextColor = if (isDark) DealTealDarkSubtext else DealTealLightSubtext
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -215,16 +230,42 @@ fun GameDetailSheet(
                     modifier = Modifier
                         .size(width = 88.dp, height = 118.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(platformColor.copy(alpha = 0.2f)),
+                        .background(platformColor.copy(alpha = 0.2f))
+                        .then(
+                            if (coverRequest != null) {
+                                Modifier.clickable(onClickLabel = "Afficher la jaquette en grand") {
+                                    showFullScreenCover = true
+                                }
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .testTag("detail_cover_image"),
                     contentAlignment = Alignment.Center
                 ) {
                     if (coverRequest != null) {
                         AsyncImage(
                             model = coverRequest,
-                            contentDescription = game.title,
+                            contentDescription = "Jaquette de ${game.title}, appuyer pour agrandir",
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop
                         )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color.Black.copy(alpha = 0.55f),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ZoomIn,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier
+                                    .padding(3.dp)
+                                    .size(14.dp)
+                            )
+                        }
                     } else {
                         Icon(
                             imageVector = Icons.Default.SportsEsports,
@@ -541,7 +582,7 @@ fun GameDetailSheet(
                                         text = "🎯 Max : ${String.format(Locale.FRANCE, "%.2f", maxTarget)} €",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = AmberGold,
+                                        color = amberBadgeTextColor,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
                                 }
@@ -565,26 +606,26 @@ fun GameDetailSheet(
                                             text = "🔥 Offre détectée sur ${deal.platform}",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF0F766E)
+                                            color = dealPrimaryTextColor
                                         )
                                         Text(
                                             text = "${String.format(Locale.FRANCE, "%.2f", deal.price)} €",
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.Black,
-                                            color = Color(0xFF0F766E)
+                                            color = dealPrimaryTextColor
                                         )
                                     }
                                     if (maxTarget > 0.0 && maxTarget > deal.price) {
                                         Text(
                                             text = "Économie de ${String.format(Locale.FRANCE, "%.2f", maxTarget - deal.price)} € par rapport à votre prix max !",
                                             fontSize = 11.sp,
-                                            color = Color(0xFF115E59)
+                                            color = dealSecondaryTextColor
                                         )
                                     }
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Button(
                                         onClick = {
-                                            if (deal.url.isNotBlank()) {
+                                            if (deal.url.startsWith("https://", ignoreCase = true) || deal.url.startsWith("http://", ignoreCase = true)) {
                                                 try {
                                                     val intent = Intent(Intent.ACTION_VIEW, deal.url.toUri()).apply {
                                                         flags = Intent.FLAG_ACTIVITY_NEW_TASK
@@ -607,16 +648,24 @@ fun GameDetailSheet(
                             }
                         }
 
+                        Spacer(modifier = Modifier.height(10.dp))
+                        MarketplaceQuickSearchRow(
+                            game = game,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
                         Spacer(modifier = Modifier.height(8.dp))
                         OutlinedButton(
                             onClick = {
-                                onEdit(game)
+                                showQuickPriceDialog = true
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("detail_edit_max_price_button"),
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
-                                text = if (maxTarget > 0.0) "Modifier le prix max ou l'alerte" else "Fixer un prix max d'achat",
+                                text = if (maxTarget > 0.0) "Modifier le prix max souhaité" else "Fixer un prix max souhaité",
                                 fontSize = 12.sp
                             )
                         }
@@ -696,6 +745,15 @@ fun GameDetailSheet(
         }
     }
 
+    if (showFullScreenCover && game.coverUrl.isNotBlank()) {
+        FullScreenCoverDialog(
+            coverUrl = game.coverUrl,
+            title = game.title,
+            platform = game.platform,
+            onDismiss = { showFullScreenCover = false }
+        )
+    }
+
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
@@ -715,6 +773,17 @@ fun GameDetailSheet(
                 TextButton(onClick = { showDeleteConfirm = false }) {
                     Text("Annuler")
                 }
+            }
+        )
+    }
+
+    if (showQuickPriceDialog) {
+        WishlistMaxPriceDialog(
+            game = game,
+            onDismiss = { showQuickPriceDialog = false },
+            onSave = { newMaxPrice, alertEnabled ->
+                onUpdateMaxPrice(game, newMaxPrice, alertEnabled)
+                showQuickPriceDialog = false
             }
         )
     }
