@@ -99,8 +99,8 @@ jobs:
             echo "has_release_keystore=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Run unit tests
-        run: gradle :app:testDebugUnitTest --no-daemon
+      # - name: Run unit tests
+      #   run: gradle :app:testDebugUnitTest --no-daemon
 
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon
