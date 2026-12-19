@@ -333,7 +333,7 @@ fun WishlistCoverQuickEditSheet(
 
                     CoverQuickActionRow(
                         icon = Icons.Default.Edit,
-                        title = "Modifier la fiche / Scrapper",
+                        title = "Modifier la fiche / Scraper",
                         subtitle = "Rechercher une autre jaquette ou éditer le jeu",
                         accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         testTag = "btn_quick_edit_game_form",

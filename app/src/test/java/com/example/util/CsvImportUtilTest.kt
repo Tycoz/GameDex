@@ -152,4 +152,79 @@ class CsvImportUtilTest {
         assertEquals(0, result.games.size)
         assertTrue(result.errorMessages.isNotEmpty())
     }
+
+    @Test
+    fun csvRoundTrip_preservesCollectorProgressionLoanResaleAndMetadataFields() {
+        val sourceGames = listOf(
+            com.example.data.model.GameItem(
+                title = "Castlevania: Symphony of the Night",
+                platform = "PlayStation",
+                completeness = "CIB",
+                purchasePrice = 90.0,
+                estimatedValue = 220.0,
+                playStatus = com.example.data.model.PlayStatus.MASTERED.name,
+                loanedTo = "Camille",
+                loanedDate = "14/04/2026",
+                saleStatus = com.example.data.model.SaleStatus.KEEP.name,
+                editionType = com.example.data.model.EditionType.COLLECTOR.name,
+                provenance = "Brocante",
+                storageLocation = "Vitrine"
+            ),
+            com.example.data.model.GameItem(
+                title = "Pokémon Version Émeraude",
+                platform = "Game Boy Advance",
+                completeness = "Loose",
+                purchasePrice = 35.0,
+                estimatedValue = 110.0,
+                playStatus = com.example.data.model.PlayStatus.COMPLETED.name,
+                saleStatus = com.example.data.model.SaleStatus.SOLD.name,
+                soldPrice = 105.50,
+                editionType = com.example.data.model.EditionType.STANDARD.name,
+                provenance = "Vinted",
+                storageLocation = "Carton"
+            ),
+            com.example.data.model.GameItem(
+                title = "Celeste",
+                platform = "Nintendo Switch",
+                completeness = "Neuf scellé",
+                purchasePrice = 45.0,
+                estimatedValue = 80.0,
+                playStatus = com.example.data.model.PlayStatus.TO_PLAY.name,
+                saleStatus = com.example.data.model.SaleStatus.FOR_SALE_OR_TRADE.name,
+                editionType = com.example.data.model.EditionType.LIMITED_RUN.name,
+                provenance = "Boutique",
+                storageLocation = "Étagère"
+            )
+        )
+
+        val exportedCsv = CsvExportUtil.generateCsv(sourceGames, delimiter = ';')
+        val imported = CsvImportUtil.parseCsvString(exportedCsv)
+
+        assertEquals(3, imported.games.size)
+
+        val first = imported.games[0]
+        assertEquals(com.example.data.model.PlayStatus.MASTERED, first.resolvedPlayStatus)
+        assertEquals("Camille", first.loanedTo)
+        assertEquals("14/04/2026", first.loanedDate)
+        assertEquals(com.example.data.model.SaleStatus.KEEP, first.resolvedSaleStatus)
+        assertEquals(null, first.soldPrice)
+        assertEquals(com.example.data.model.EditionType.COLLECTOR, first.resolvedEditionType)
+        assertEquals("Brocante", first.provenance)
+        assertEquals("Vitrine", first.storageLocation)
+
+        val second = imported.games[1]
+        assertEquals(com.example.data.model.PlayStatus.COMPLETED, second.resolvedPlayStatus)
+        assertEquals(com.example.data.model.SaleStatus.SOLD, second.resolvedSaleStatus)
+        assertEquals(105.50, second.soldPrice ?: 0.0, 0.001)
+        assertEquals(35.0, second.purchasePrice, 0.001)
+        assertEquals("Vinted", second.provenance)
+        assertEquals("Carton", second.storageLocation)
+
+        val third = imported.games[2]
+        assertEquals(com.example.data.model.PlayStatus.TO_PLAY, third.resolvedPlayStatus)
+        assertEquals(com.example.data.model.SaleStatus.FOR_SALE_OR_TRADE, third.resolvedSaleStatus)
+        assertEquals(com.example.data.model.EditionType.LIMITED_RUN, third.resolvedEditionType)
+        assertEquals("Boutique", third.provenance)
+        assertEquals("Étagère", third.storageLocation)
+    }
 }

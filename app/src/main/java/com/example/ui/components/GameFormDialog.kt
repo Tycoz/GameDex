@@ -34,10 +34,12 @@ import com.example.ai.GameImageRecognitionService
 import com.example.ai.GameScraperService
 import com.example.data.model.GameItem
 import com.example.data.storage.GameCoverStorage
+import com.example.ui.components.form.GameFormCollectorTrackingSection
 import com.example.ui.components.form.GameFormGradingAndValuationSection
 import com.example.ui.components.form.GameFormHeaderSection
 import com.example.ui.components.form.GameFormIdentitySection
 import com.example.ui.components.form.GameFormMetadataSection
+import com.example.ui.components.form.GameFormPhysicalDetailsSection
 import com.example.ui.components.form.rememberGameFormState
 import com.example.util.CameraPhotoHelper
 import kotlinx.coroutines.Dispatchers
@@ -207,6 +209,15 @@ fun GameFormDialog(
             Spacer(modifier = Modifier.height(12.dp))
 
             GameFormMetadataSection(formState = formState)
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            GameFormPhysicalDetailsSection(formState = formState)
+
+            if (!formState.isWishlist) {
+                Spacer(modifier = Modifier.height(12.dp))
+                GameFormCollectorTrackingSection(formState = formState)
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
 

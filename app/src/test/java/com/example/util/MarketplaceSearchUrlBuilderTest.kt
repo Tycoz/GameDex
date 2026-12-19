@@ -108,6 +108,54 @@ class MarketplaceSearchUrlBuilderTest {
             "https://www.ebay.fr/sch/i.html?_nkw=Aladdin%20Sega%20Game%20Gear&_udhi=25&_sop=10&LH_PrefLoc=1",
             game.buildEbaySearchUrl()
         )
+        assertEquals(
+            "https://www.leboncoin.fr/recherche?category=43&text=Aladdin%20Sega%20Game%20Gear&sort=time&order=desc&price=min-25",
+            game.buildLeboncoinSearchUrl()
+        )
+        assertEquals(
+            "https://www.ebay.fr/sch/i.html?_nkw=Aladdin%20Sega%20Game%20Gear&LH_Sold=1&LH_Complete=1&_sop=13",
+            game.buildEbaySoldListingsUrl()
+        )
+    }
+
+    @Test
+    fun buildLeboncoinSearchUrl_formatsCategorySortingCibAndRoundedPrice() {
+        val urlWithPrice = MarketplaceSearchUrlBuilder.buildLeboncoinSearchUrl(
+            title = "Pokémon Émeraude",
+            console = "Game Boy Advance",
+            maxPrice = 84.6,
+            completeness = "CIB"
+        )
+        assertEquals(
+            "https://www.leboncoin.fr/recherche?category=43&text=Pok%C3%A9mon%20%C3%89meraude%20Game%20Boy%20Advance%20complet&sort=time&order=desc&price=min-85",
+            urlWithPrice
+        )
+
+        val urlWithoutPrice = MarketplaceSearchUrlBuilder.buildLeboncoinSearchUrl(
+            title = "Chrono Trigger",
+            console = "Super Nintendo",
+            maxPrice = 0.0,
+            completeness = "Loose"
+        )
+        assertEquals(
+            "https://www.leboncoin.fr/recherche?category=43&text=Chrono%20Trigger%20Super%20Nintendo&sort=time&order=desc",
+            urlWithoutPrice
+        )
+        assertFalse(urlWithoutPrice.contains("price="))
+    }
+
+    @Test
+    fun buildEbaySoldListingsUrl_includesSoldCompleteAndRecentSortFlags() {
+        val url = MarketplaceSearchUrlBuilder.buildEbaySoldListingsUrl(
+            title = "The Legend of Zelda: Ocarina of Time",
+            console = "Nintendo 64",
+            completeness = "CIB"
+        )
+        assertTrue(url.startsWith("https://www.ebay.fr/sch/i.html?_nkw="))
+        assertTrue(url.contains("%20complet"))
+        assertTrue(url.contains("&LH_Sold=1"))
+        assertTrue(url.contains("&LH_Complete=1"))
+        assertTrue(url.endsWith("&_sop=13"))
     }
 
     @Test

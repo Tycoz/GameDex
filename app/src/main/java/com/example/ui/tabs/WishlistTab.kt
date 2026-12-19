@@ -8,6 +8,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,20 +27,31 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +60,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -64,9 +77,11 @@ import com.example.ui.UiState
 import com.example.ui.components.ConsoleFilterBottomSheet
 import com.example.ui.components.ConsoleFilterPillButton
 import com.example.ui.components.ConsoleFilterSummary
+import com.example.ui.components.ShimmerGameListPlaceholder
 import com.example.ui.components.WishlistCoverQuickEditSheet
 import com.example.ui.components.WishlistGameCard
 import com.example.ui.components.WishlistMaxPriceDialog
+import com.example.ui.components.exporting.WishlistShareDialog
 import com.example.ui.components.rememberCollapsibleHeaderScrollState
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.BrandPrimary
@@ -74,9 +89,11 @@ import com.example.ui.theme.DealTealDarkSubtext
 import com.example.ui.theme.DealTealDarkText
 import com.example.ui.theme.DealTealLightSubtext
 import com.example.ui.theme.DealTealLightText
+import com.example.ui.theme.EmeraldMint
 import com.example.ui.theme.LocalIsDarkTheme
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WishlistTab(
     state: UiState<List<GameItem>>,
@@ -88,6 +105,7 @@ fun WishlistTab(
     onToggleWishlist: (GameItem) -> Unit,
     onUpdateMaxPrice: (GameItem, Double, Boolean) -> Unit = { _, _, _ -> },
     onEditGame: (GameItem) -> Unit = onGameClick,
+    onAcquireWithEdit: (GameItem) -> Unit = { game -> onEditGame(game.copy(isWishlist = false)) },
     onUpdateGameCover: (GameItem, String) -> Unit = { _, _ -> },
     consoleSummary: ConsoleFilterSummary? = null,
     modifier: Modifier = Modifier
@@ -95,6 +113,8 @@ fun WishlistTab(
     var isConsoleFilterSheetOpen by remember { mutableStateOf(false) }
     var gameForPriceEdit by remember { mutableStateOf<GameItem?>(null) }
     var gameForCoverEdit by remember { mutableStateOf<GameItem?>(null) }
+    var gameForAcquireConfirm by remember { mutableStateOf<GameItem?>(null) }
+    var showWishlistShareDialog by remember { mutableStateOf(false) }
     val isDark = LocalIsDarkTheme.current
     val dealPrimaryTextColor = if (isDark) DealTealDarkText else DealTealLightText
     val dealSecondaryTextColor = if (isDark) DealTealDarkSubtext else DealTealLightSubtext
@@ -187,9 +207,11 @@ fun WishlistTab(
 
         when (state) {
             is UiState.Loading -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = AmberGold)
-                }
+                ShimmerGameListPlaceholder(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                )
             }
             is UiState.Error -> {
                 Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -219,40 +241,77 @@ fun WishlistTab(
                             ),
                             elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                    .padding(horizontal = 16.dp, vertical = 12.dp)
                             ) {
-                                Column {
-                                    Text(
-                                        text = "Résumé des recherches",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = AmberGold
-                                    )
-                                    Text(
-                                        text = if (games.size <= 1) "${games.size} jeu recherché" else "${games.size} jeux recherchés",
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "Résumé des recherches",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AmberGold
+                                        )
+                                        Text(
+                                            text = if (games.size <= 1) "${games.size} jeu recherché" else "${games.size} jeux recherchés",
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = "Budget estimé",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = String.format(Locale.FRANCE, "%.2f €", totalCostEstimate),
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = AmberGold
+                                        )
+                                    }
                                 }
 
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        text = "Budget estimé",
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                if (games.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                                     )
-                                    Text(
-                                        text = String.format(Locale.FRANCE, "%.2f €", totalCostEstimate),
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = AmberGold
-                                    )
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    FilledTonalButton(
+                                        onClick = { showWishlistShareDialog = true },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("wishlist_share_button"),
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = AmberGold.copy(alpha = 0.14f),
+                                            contentColor = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Share,
+                                            contentDescription = null,
+                                            tint = AmberGold,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "Partager ma Wishlist",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -376,13 +435,17 @@ fun WishlistTab(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             items(games, key = { it.id.ifBlank { "${it.title}_${it.platform}_${it.completeness}" } }) { game ->
-                                WishlistGameCard(
-                                    game = game,
-                                    onClick = { onGameClick(game) },
-                                    onToggleWishlist = { onToggleWishlist(game) },
-                                    onEditMaxPrice = { gameForPriceEdit = game },
-                                    onEditCover = { gameForCoverEdit = game }
-                                )
+                                SwipeableWishlistAcquireWrapper(
+                                    onSwipeAcquire = { gameForAcquireConfirm = game }
+                                ) {
+                                    WishlistGameCard(
+                                        game = game,
+                                        onClick = { onGameClick(game) },
+                                        onToggleWishlist = { onToggleWishlist(game) },
+                                        onEditMaxPrice = { gameForPriceEdit = game },
+                                        onEditCover = { gameForCoverEdit = game }
+                                    )
+                                }
                             }
                         }
                     }
@@ -398,6 +461,13 @@ fun WishlistTab(
             onSelectPlatform = onPlatformSelect,
             onDismiss = { isConsoleFilterSheetOpen = false },
             accentColor = BrandPrimary
+        )
+    }
+
+    if (showWishlistShareDialog && state is UiState.Success) {
+        WishlistShareDialog(
+            wishlistGames = state.data,
+            onDismiss = { showWishlistShareDialog = false }
         )
     }
 
@@ -423,6 +493,113 @@ fun WishlistTab(
             onOpenEditForm = { onEditGame(targetGame) }
         )
     }
+
+    gameForAcquireConfirm?.let { targetGame ->
+        AlertDialog(
+            onDismissRequest = { gameForAcquireConfirm = null },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    tint = EmeraldMint
+                )
+            },
+            title = {
+                Text(
+                    text = "Acquérir ce jeu ?",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "Transférer « ${targetGame.title} » (${targetGame.platform}) de votre Wishlist vers votre Collection ? Vous pouvez aussi compléter le prix d'achat et l'état avant d'enregistrer."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        gameForAcquireConfirm = null
+                        onToggleWishlist(targetGame)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldMint),
+                    modifier = Modifier.testTag("btn_confirm_acquire_wishlist")
+                ) {
+                    Text("Acquérir", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = { gameForAcquireConfirm = null },
+                        modifier = Modifier.testTag("btn_cancel_acquire_wishlist")
+                    ) {
+                        Text("Annuler")
+                    }
+                    TextButton(
+                        onClick = {
+                            gameForAcquireConfirm = null
+                            onAcquireWithEdit(targetGame)
+                        },
+                        modifier = Modifier.testTag("btn_edit_acquire_wishlist")
+                    ) {
+                        Text("Compléter")
+                    }
+                }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeableWishlistAcquireWrapper(
+    onSwipeAcquire: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.StartToEnd) {
+                onSwipeAcquire()
+            }
+            // Return false so the card safely returns to rest if user cancels the confirmation dialog
+            false
+        }
+    )
+
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = true,
+        enableDismissFromEndToStart = false,
+        backgroundContent = {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(EmeraldMint)
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = "Acquérir",
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Text(
+                        text = "Acquérir",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                }
+            }
+        },
+        content = { content() }
+    )
 }
 
 @Composable

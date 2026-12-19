@@ -21,6 +21,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -49,10 +51,11 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.model.GameItem
+import com.example.data.model.PlayStatus
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.BrandPrimary
 import com.example.ui.theme.EmeraldMint
-import java.util.Locale
+import com.example.util.CurrencyFormatUtil
 
 /**
  * Clean cover-art showcase card for the Collection Grid View (Mosaic).
@@ -156,6 +159,57 @@ fun GameGridCard(
                     }
                 }
 
+                // Discreet top-left collector status badge (Loaned / For Sale / Sold)
+                if (!game.isWishlist && (game.isLoaned || game.isForSaleOrTrade || game.isSold)) {
+                    val overlayBg = when {
+                        game.isLoaned -> Color(0xFFEA580C).copy(alpha = 0.90f)
+                        game.isForSaleOrTrade -> Color(0xFFD97706).copy(alpha = 0.92f)
+                        else -> Color(0xFF334155).copy(alpha = 0.90f)
+                    }
+                    val overlayText = when {
+                        game.isLoaned -> "Prêté"
+                        game.isForSaleOrTrade -> "À vendre"
+                        else -> "Vendu"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = overlayBg,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                        ) {
+                            if (game.isLoaned) {
+                                Icon(
+                                    imageVector = Icons.Default.Person,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                            } else if (game.isForSaleOrTrade) {
+                                Icon(
+                                    imageVector = Icons.Default.Sell,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(10.dp)
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                            }
+                            Text(
+                                text = overlayText,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
                 // Discreet top-right selection checkbox or wishlist toggle
                 if (isSelectionMode) {
                     Surface(
@@ -212,20 +266,33 @@ fun GameGridCard(
                     .fillMaxWidth()
                     .padding(horizontal = 10.dp, vertical = 9.dp)
             ) {
-                // Pastel Console Badge
-                Surface(
-                    color = platformColor.copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(6.dp)
+                // Pastel Console Badge + optional compact PlayStatus pill
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = game.platform,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = platformColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
+                    Surface(
+                        color = platformColor.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.weight(1f, fill = false)
+                    ) {
+                        Text(
+                            text = game.platform,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = platformColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+
+                    val playStatus = game.resolvedPlayStatus
+                    if (!game.isWishlist && playStatus != PlayStatus.NONE) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        PlayStatusPill(status = playStatus, compact = true)
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(5.dp))
@@ -244,7 +311,7 @@ fun GameGridCard(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Bottom row: Completeness badge (left) & Estimated value in green (right)
+                // Bottom row: Completeness badge (left) & Estimated / Sold value in green (right)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -267,12 +334,16 @@ fun GameGridCard(
 
                     Spacer(modifier = Modifier.width(4.dp))
 
+                    val displayedValue = if (game.isSold) {
+                        game.soldPrice?.let { CurrencyFormatUtil.formatEuro(it) } ?: "Vendu"
+                    } else if (game.estimatedValue > 0.0) {
+                        CurrencyFormatUtil.formatEuro(game.estimatedValue)
+                    } else {
+                        "—"
+                    }
+
                     Text(
-                        text = if (game.estimatedValue > 0.0) {
-                            String.format(Locale.FRANCE, "%.2f €", game.estimatedValue)
-                        } else {
-                            "—"
-                        },
+                        text = displayedValue,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = EmeraldMint,

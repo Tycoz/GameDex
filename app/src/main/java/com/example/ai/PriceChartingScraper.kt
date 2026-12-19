@@ -24,7 +24,8 @@ data class PriceChartingData(
     val newPriceUsd: Double? = null,
     val productUrl: String,
     val estimatedValueEur: Double = 35.0,
-    val source: String = "PriceCharting.com"
+    val source: String = "PriceCharting.com",
+    val coverUrl: String = ""
 )
 
 object PriceChartingScraper {
@@ -44,9 +45,14 @@ object PriceChartingScraper {
         "Mozilla/5.0 (Linux; Android 14; Mobile; rv:124.0) Gecko/124.0 Firefox/124.0"
 
     private val PRODUCT_NAME_PATTERN = Pattern.compile("<h1[^>]*id=[\"']product_name[\"'][^>]*>([\\s\\S]*?)</h1>", Pattern.CASE_INSENSITIVE)
+    private val PRODUCT_CONSOLE_LINK_PATTERN = Pattern.compile("<a[^>]*href=[\"']/console/[^\"']*[\"'][^>]*>([\\s\\S]*?)</a>", Pattern.CASE_INSENSITIVE)
     private val SUB_HEADER_PATTERN = Pattern.compile("<div[^>]*class=[\"']sub-header[\"'][^>]*>([\\s\\S]*?)</div>", Pattern.CASE_INSENSITIVE)
+    private val COVER_DIV_IMG_PATTERN = Pattern.compile("<div[^>]*class=[\"'][^\"']*cover[^\"']*[\"'][^>]*>[\\s\\S]*?<img[^>]*src=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE)
+    private val OG_IMAGE_PATTERN = Pattern.compile("<meta[^>]*property=[\"']og:image[\"'][^>]*content=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE)
+    private val OG_IMAGE_REVERSED_PATTERN = Pattern.compile("<meta[^>]*content=[\"']([^\"']+)[\"'][^>]*property=[\"']og:image[\"']", Pattern.CASE_INSENSITIVE)
+    private val ROW_IMG_PATTERN = Pattern.compile("<img[^>]*src=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE)
     private val SEARCH_ROW_PATTERN = Pattern.compile(
-        "<tr[^>]*>[\\s\\S]*?<td[^>]*class=[\"'][^\"']*title[^\"']*[\"'][^>]*>[\\s\\S]*?<a[^>]*href=[\"'](/game/[^\"']+)[\"'][^>]*>([\\s\\S]*?)</a>[\\s\\S]*?<td[^>]*class=[\"'][^\"']*console[^\"']*[\"'][^>]*>([\\s\\S]*?)</td>([\\s\\S]*?)</tr>",
+        "<tr[^>]*>([\\s\\S]*?)<td[^>]*class=[\"'][^\"']*title[^\"']*[\"'][^>]*>[\\s\\S]*?<a[^>]*href=[\"'](/game/[^\"']+)[\"'][^>]*>([\\s\\S]*?)</a>[\\s\\S]*?<td[^>]*class=[\"'][^\"']*console[^\"']*[\"'][^>]*>([\\s\\S]*?)</td>([\\s\\S]*?)</tr>",
         Pattern.CASE_INSENSITIVE
     )
     private val NUMERIC_PRICE_PATTERN = Pattern.compile("([0-9]+(?:\\.[0-9]+)?)")
@@ -80,6 +86,13 @@ object PriceChartingScraper {
 
         val query = if (cleanConsole != null) "$cleanTitle $cleanConsole" else cleanTitle
         return "$BASE_URL/search-products?type=videogames&q=${URLEncoder.encode(query, "UTF-8")}"
+    }
+
+    /**
+     * Builds the PriceCharting direct search URL for an exact EAN/UPC barcode.
+     */
+    fun buildBarcodeSearchUrl(barcode: String): String {
+        return "$BASE_URL/search-products?q=${URLEncoder.encode(barcode.trim(), "UTF-8")}&type=prices"
     }
 
     /**
@@ -143,14 +156,25 @@ object PriceChartingScraper {
      */
     fun parseDetailPage(html: String, defaultTitle: String, defaultConsole: String, productUrl: String): PriceChartingData {
         val titleMatch = PRODUCT_NAME_PATTERN.matcher(html)
+        var embeddedConsole: String? = null
         val extractedTitle = if (titleMatch.find()) {
-            cleanHtml(titleMatch.group(1) ?: defaultTitle)
+            val rawH1 = titleMatch.group(1) ?: defaultTitle
+            val consoleAnchorMatcher = PRODUCT_CONSOLE_LINK_PATTERN.matcher(rawH1)
+            val titleWithoutConsoleLink = if (consoleAnchorMatcher.find()) {
+                embeddedConsole = cleanHtml(consoleAnchorMatcher.group(1) ?: "").ifBlank { null }
+                consoleAnchorMatcher.replaceAll("")
+            } else {
+                rawH1
+            }
+            cleanHtml(titleWithoutConsoleLink).ifBlank { defaultTitle }
         } else defaultTitle
 
         val consoleMatch = SUB_HEADER_PATTERN.matcher(html)
         val extractedConsole = if (consoleMatch.find()) {
-            cleanHtml(consoleMatch.group(1) ?: defaultConsole)
-        } else defaultConsole
+            cleanHtml(consoleMatch.group(1) ?: defaultConsole).ifBlank { embeddedConsole ?: defaultConsole }
+        } else {
+            embeddedConsole ?: defaultConsole
+        }
 
         val looseUsd = extractPriceByCellId(html, "used_price")
         val cibUsd = extractPriceByCellId(html, "cib_price")
@@ -165,6 +189,7 @@ object PriceChartingScraper {
 
         // Recommended valuation priority: CIB (most common collector baseline) -> Loose -> New
         val estimatedEur = cibEur ?: looseEur ?: newEur ?: 35.0
+        val coverUrl = extractDetailCoverUrl(html)
 
         return PriceChartingData(
             gameTitle = extractedTitle,
@@ -177,7 +202,8 @@ object PriceChartingScraper {
             cibPriceUsd = cibUsd,
             newPriceUsd = newUsd,
             productUrl = productUrl,
-            estimatedValueEur = estimatedEur
+            estimatedValueEur = estimatedEur,
+            coverUrl = coverUrl
         )
     }
 
@@ -191,10 +217,11 @@ object PriceChartingScraper {
         var bestMatch: PriceChartingData? = null
 
         while (matcher.find()) {
-            val relativeLink = matcher.group(1) ?: continue
-            val linkTitle = cleanHtml(matcher.group(2) ?: "")
-            val linkConsole = cleanHtml(matcher.group(3) ?: "")
-            val remainingRow = matcher.group(4) ?: ""
+            val rowPrefix = matcher.group(1) ?: ""
+            val relativeLink = matcher.group(2) ?: continue
+            val linkTitle = cleanHtml(matcher.group(3) ?: "")
+            val linkConsole = cleanHtml(matcher.group(4) ?: "")
+            val remainingRow = matcher.group(5) ?: ""
 
             val looseUsd = extractPriceFromSnippet(remainingRow, "used_price")
             val cibUsd = extractPriceFromSnippet(remainingRow, "cib_price")
@@ -204,6 +231,7 @@ object PriceChartingScraper {
             val cibEur = cibUsd?.let { convertUsdToEur(it) }
             val newEur = newUsd?.let { convertUsdToEur(it) }
             val estimatedEur = cibEur ?: looseEur ?: newEur ?: 35.0
+            val rowCover = extractCoverFromSnippet(rowPrefix)
 
             val candidate = PriceChartingData(
                 gameTitle = linkTitle.ifBlank { queryTitle },
@@ -215,7 +243,8 @@ object PriceChartingScraper {
                 cibPriceUsd = cibUsd,
                 newPriceUsd = newUsd,
                 productUrl = "$BASE_URL$relativeLink",
-                estimatedValueEur = estimatedEur
+                estimatedValueEur = estimatedEur,
+                coverUrl = rowCover
             )
 
             // If console matches query hint, prefer this exact row
@@ -229,6 +258,49 @@ object PriceChartingScraper {
         }
 
         return bestMatch
+    }
+
+    private fun extractDetailCoverUrl(html: String): String {
+        val coverDivMatcher = COVER_DIV_IMG_PATTERN.matcher(html)
+        if (coverDivMatcher.find()) {
+            val candidate = sanitizePriceChartingImageUrl(coverDivMatcher.group(1))
+            if (candidate.isNotBlank()) return candidate
+        }
+        val ogMatcher = OG_IMAGE_PATTERN.matcher(html)
+        if (ogMatcher.find()) {
+            val candidate = sanitizePriceChartingImageUrl(ogMatcher.group(1))
+            if (candidate.isNotBlank()) return candidate
+        }
+        val ogRevMatcher = OG_IMAGE_REVERSED_PATTERN.matcher(html)
+        if (ogRevMatcher.find()) {
+            val candidate = sanitizePriceChartingImageUrl(ogRevMatcher.group(1))
+            if (candidate.isNotBlank()) return candidate
+        }
+        return ""
+    }
+
+    private fun extractCoverFromSnippet(snippet: String): String {
+        val matcher = ROW_IMG_PATTERN.matcher(snippet)
+        return if (matcher.find()) {
+            sanitizePriceChartingImageUrl(matcher.group(1))
+        } else {
+            ""
+        }
+    }
+
+    private fun sanitizePriceChartingImageUrl(rawUrl: String?): String {
+        val trimmed = rawUrl?.trim().orEmpty()
+        if (trimmed.isBlank()) return ""
+        val lower = trimmed.lowercase()
+        if (lower.contains("no-image") || lower.contains("placeholder") || lower.contains("logo") || lower.endsWith(".svg")) {
+            return ""
+        }
+        return when {
+            trimmed.startsWith("//") -> "https:$trimmed"
+            trimmed.startsWith("/") -> "$BASE_URL$trimmed"
+            trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
+            else -> ""
+        }
     }
 
     private fun extractPriceByCellId(html: String, cellId: String): Double? {

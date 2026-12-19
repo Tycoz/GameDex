@@ -6,6 +6,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.example.ai.PriceChartingData
 import com.example.ai.PriceChartingScraper
+import com.example.data.model.CollectionValuationSnapshot
 import com.example.data.model.GameItem
 import com.example.data.pricecharting.PriceChartingPreferenceManager
 import com.example.data.repository.GameRepository
@@ -67,6 +68,7 @@ class MonthlyPriceUpdateWorker(
         return try {
             val repository = GameRepository(applicationContext)
             val collectionGames = repository.observeGames(isWishlist = false).first()
+                .filter { it.isActiveCollectionGame }
 
             if (collectionGames.isEmpty()) {
                 Log.d(TAG, "Collection is empty. Nothing to update.")
@@ -78,8 +80,10 @@ class MonthlyPriceUpdateWorker(
             var updatedCount = 0
             var totalValueDiff = 0.0
             var newTotalCollectionValue = 0.0
+            val finalOwnedGames = ArrayList<GameItem>(collectionGames.size)
 
             for (game in collectionGames) {
+                var effectiveGame = game
                 try {
                     val priceData = PriceChartingScraper.scrapePrice(game.title, game.platform)
                     if (priceData != null) {
@@ -94,6 +98,7 @@ class MonthlyPriceUpdateWorker(
                                 updatedCount++
                                 totalValueDiff += diff
                                 newTotalCollectionValue += newPrice
+                                effectiveGame = updatedGame
                                 Log.d(TAG, "Updated '${game.title}': ${game.estimatedValue}€ -> ${newPrice}€ (diff: $diff€)")
                             } else {
                                 Log.w(TAG, "Failed to persist updated price for '${game.title}'", updateResult.exceptionOrNull())
@@ -101,6 +106,7 @@ class MonthlyPriceUpdateWorker(
                             }
                         } else {
                             newTotalCollectionValue += newPrice
+                            effectiveGame = game.copy(estimatedValue = newPrice)
                         }
                     } else {
                         newTotalCollectionValue += game.estimatedValue
@@ -111,6 +117,14 @@ class MonthlyPriceUpdateWorker(
                     Log.w(TAG, "Failed to update price for '${game.title}'", e)
                     newTotalCollectionValue += game.estimatedValue
                 }
+                finalOwnedGames.add(effectiveGame)
+            }
+
+            // Persist current month's valuation snapshot for historical evolution tracking
+            val snapshot = CollectionValuationSnapshot.fromGames(finalOwnedGames)
+            val snapshotResult = repository.saveValuationSnapshot(snapshot)
+            if (snapshotResult.isFailure) {
+                Log.w(TAG, "Failed to save monthly valuation snapshot (${snapshot.monthKey})", snapshotResult.exceptionOrNull())
             }
 
             prefs.recordSuccessfulUpdate(

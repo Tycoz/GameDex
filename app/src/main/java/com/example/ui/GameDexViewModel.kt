@@ -5,12 +5,24 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.ai.PriceChartingScraper
+import com.example.data.model.CollectionValuationSnapshot
 import com.example.data.model.GameItem
+import com.example.data.model.HardwareItem
+import com.example.data.model.PlayStatus
 import com.example.data.model.priceAlert
 import com.example.data.model.withPriceAlert
 import com.example.data.pricecharting.PriceChartingPreferenceManager
 import com.example.data.repository.GameRepository
 import com.example.ui.components.ConsoleFilterSummary
+import com.example.util.CollectionAnalyticsUtil
+import com.example.util.CollectionFilterCriteria
+import com.example.util.CurrencyFormatUtil
+import com.example.util.PreparedZipRestore
+import com.example.util.QualityAuditCounts
+import com.example.util.QualityAuditFilter
+import com.example.util.SpecialStatusFilter
+import com.example.util.ZipRestoreSummary
+import com.example.widget.WidgetSnapshotPreferences
 import com.example.worker.MonthlyPriceUpdateWorker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +45,12 @@ sealed interface UiState<out T> {
     data class Error(val message: String) : UiState<Nothing>
 }
 
+data class GameDexSnackbarEvent(
+    val message: String,
+    val actionLabel: String? = null,
+    val onAction: (() -> Unit)? = null
+)
+
 enum class SortOrder(val label: String) {
     TITLE_ASC("Titre (A-Z)"),
     VALUE_DESC("Valeur (€) ↓"),
@@ -41,9 +59,14 @@ enum class SortOrder(val label: String) {
     RECENT_ADDED("Derniers ajouts")
 }
 
-class GameDexViewModel(private val repository: GameRepository) : ViewModel() {
+class GameDexViewModel(
+    private val repository: GameRepository,
+    appContext: Context? = null
+) : ViewModel() {
 
-    // Tab Selection: 0 = Collection, 1 = Wishlist, 2 = Statistiques
+    private val applicationContext: Context? = appContext?.applicationContext
+
+    // Tab Selection: 0 = Collection, 1 = Matériel, 2 = Wishlist, 3 = Statistiques
     private val _currentTab = MutableStateFlow(0)
     val currentTab: StateFlow<Int> = _currentTab.asStateFlow()
 
@@ -56,6 +79,15 @@ class GameDexViewModel(private val repository: GameRepository) : ViewModel() {
 
     private val _selectedCompleteness = MutableStateFlow("Toutes")
     val selectedCompleteness: StateFlow<String> = _selectedCompleteness.asStateFlow()
+
+    private val _selectedPlayStatus = MutableStateFlow<PlayStatus?>(null)
+    val selectedPlayStatus: StateFlow<PlayStatus?> = _selectedPlayStatus.asStateFlow()
+
+    private val _selectedSpecialFilter = MutableStateFlow(SpecialStatusFilter.ACTIVE)
+    val selectedSpecialFilter: StateFlow<SpecialStatusFilter> = _selectedSpecialFilter.asStateFlow()
+
+    private val _selectedQualityAuditFilter = MutableStateFlow<QualityAuditFilter?>(null)
+    val selectedQualityAuditFilter: StateFlow<QualityAuditFilter?> = _selectedQualityAuditFilter.asStateFlow()
 
     private val _sortOrder = MutableStateFlow(SortOrder.TITLE_ASC)
     val sortOrder: StateFlow<SortOrder> = _sortOrder.asStateFlow()
@@ -72,6 +104,9 @@ class GameDexViewModel(private val repository: GameRepository) : ViewModel() {
 
     private val _messageEvent = MutableStateFlow<String?>(null)
     val messageEvent: StateFlow<String?> = _messageEvent.asStateFlow()
+
+    private val _snackbarEvent = MutableStateFlow<GameDexSnackbarEvent?>(null)
+    val snackbarEvent: StateFlow<GameDexSnackbarEvent?> = _snackbarEvent.asStateFlow()
 
     private val _isPriceUpdating = MutableStateFlow(false)
     val isPriceUpdating: StateFlow<Boolean> = _isPriceUpdating.asStateFlow()
@@ -102,25 +137,144 @@ class GameDexViewModel(private val repository: GameRepository) : ViewModel() {
             initialValue = UiState.Loading
         )
 
-    val allGamesForStats: StateFlow<List<GameItem>> = repository.observeAllGames()
+    // Raw stream of all games (null until first Firestore emission completes)
+    private val rawAllGames: StateFlow<List<GameItem>?> = repository.observeAllGames()
+        .map<List<GameItem>, List<GameItem>?> { it }
         .catch { emit(emptyList()) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = null
+        )
+
+    val allGamesForStats: StateFlow<List<GameItem>> = rawAllGames
+        .map { it.orEmpty() }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000L),
             initialValue = emptyList()
         )
 
-    // Filtered & Sorted Collection Flow
+    // Monthly valuation history from Firestore (null until first emission completes)
+    private val rawValuationSnapshots: StateFlow<List<CollectionValuationSnapshot>?> =
+        repository.observeValuationSnapshots()
+            .map<List<CollectionValuationSnapshot>, List<CollectionValuationSnapshot>?> { it }
+            .catch { emit(emptyList()) }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = null
+            )
+
+    val valuationSnapshots: StateFlow<List<CollectionValuationSnapshot>> = rawValuationSnapshots
+        .map { it.orEmpty() }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
+    private var lastSyncedSnapshotSignature: String? = null
+
+    init {
+        // Automatically create and keep the current month's valuation snapshot synchronized
+        // whenever owned games are added, edited, deleted, imported, or moved to/from Wishlist.
+        viewModelScope.launch {
+            combine(rawAllGames, rawValuationSnapshots) { games, snapshots ->
+                games to snapshots
+            }.collect { (games, snapshots) ->
+                if (games == null || snapshots == null) return@collect
+                val ownedGames = games.filter { it.isActiveCollectionGame }
+                val currentMonthKey = CollectionValuationSnapshot.formatMonthKey()
+                val existingCurrent = snapshots.firstOrNull { it.monthKey == currentMonthKey }
+                if (ownedGames.isEmpty() && existingCurrent == null) return@collect
+
+                val desiredSnapshot = CollectionValuationSnapshot.fromGames(ownedGames)
+                val signature = buildSnapshotSyncSignature(desiredSnapshot)
+                if (desiredSnapshot.hasSameMetricsAs(existingCurrent)) {
+                    lastSyncedSnapshotSignature = signature
+                    return@collect
+                }
+                if (lastSyncedSnapshotSignature == signature) return@collect
+
+                val saveResult = repository.saveValuationSnapshot(desiredSnapshot)
+                if (saveResult.isSuccess) {
+                    lastSyncedSnapshotSignature = signature
+                }
+            }
+        }
+
+        // Keep the lightweight home screen widget cache synchronized whenever the collection evolves.
+        val widgetContext = applicationContext
+        if (widgetContext != null) {
+            viewModelScope.launch {
+                rawAllGames.collect { games ->
+                    if (games == null) return@collect
+                    WidgetSnapshotPreferences.updateFromGamesAndRefreshWidget(widgetContext, games)
+                }
+            }
+        }
+    }
+
+    private fun buildSnapshotSyncSignature(snapshot: CollectionValuationSnapshot): String {
+        return "${snapshot.monthKey}|${snapshot.gameCount}|${snapshot.totalInvested}|${snapshot.totalEstimatedValue}"
+    }
+
+    private val collectionFilterCriteria: StateFlow<CollectionFilterCriteria> = combine(
+        combine(_searchQuery, _selectedPlatform, _selectedCompleteness, _sortOrder) { query, platform, completeness, sort ->
+            CollectionFilterCriteria(
+                searchQuery = query,
+                platform = platform,
+                completeness = completeness,
+                sortOrder = sort
+            )
+        },
+        _selectedPlayStatus,
+        _selectedSpecialFilter,
+        _selectedQualityAuditFilter
+    ) { base, playStatus, specialFilter, qualityAuditFilter ->
+        base.copy(
+            playStatus = playStatus,
+            specialStatus = specialFilter,
+            qualityAuditFilter = qualityAuditFilter
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = CollectionFilterCriteria()
+    )
+
+    // Live counts for collector special filters and quality audit
+    val loanedGamesCount: StateFlow<Int> = rawCollectionFlow
+        .map { state -> if (state is UiState.Success) state.data.count { it.isLoaned } else 0 }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0)
+
+    val forSaleGamesCount: StateFlow<Int> = rawCollectionFlow
+        .map { state -> if (state is UiState.Success) state.data.count { it.isForSaleOrTrade } else 0 }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0)
+
+    val soldGamesCount: StateFlow<Int> = rawCollectionFlow
+        .map { state -> if (state is UiState.Success) state.data.count { it.isSold } else 0 }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0)
+
+    val qualityAuditCounts: StateFlow<QualityAuditCounts> = rawCollectionFlow
+        .map { state ->
+            if (state is UiState.Success) {
+                CollectionAnalyticsUtil.computeQualityAuditCounts(state.data)
+            } else {
+                QualityAuditCounts()
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), QualityAuditCounts())
+
+    // Filtered & Sorted Collection Flow (excludes SOLD by default unless SpecialStatusFilter.SOLD is chosen)
     val filteredCollection: StateFlow<UiState<List<GameItem>>> = combine(
         rawCollectionFlow,
-        _searchQuery,
-        _selectedPlatform,
-        _selectedCompleteness,
-        _sortOrder
-    ) { state, query, platform, completeness, sort ->
+        collectionFilterCriteria
+    ) { state, criteria ->
         when (state) {
             is UiState.Success -> {
-                val filtered = applyFiltersAndSort(state.data, query, platform, completeness, sort)
+                val filtered = CollectionAnalyticsUtil.filterAndSortCollection(state.data, criteria)
                 UiState.Success(filtered)
             }
             is UiState.Error -> state
@@ -153,13 +307,30 @@ class GameDexViewModel(private val repository: GameRepository) : ViewModel() {
         initialValue = UiState.Loading
     )
 
-    // Dynamic console counts for Collection (intersected with completeness filter, independent of selected platform)
+    // Dynamic console counts for Collection (aligned with active special filter, play status, quality audit, and completeness)
     val collectionConsoleSummary: StateFlow<ConsoleFilterSummary> = combine(
         rawCollectionFlow,
-        _selectedCompleteness
-    ) { state, completeness ->
+        _selectedCompleteness,
+        _selectedPlayStatus,
+        _selectedSpecialFilter,
+        _selectedQualityAuditFilter
+    ) { state, completeness, playStatus, specialFilter, qualityAudit ->
         when (state) {
-            is UiState.Success -> ConsoleFilterSummary.fromGames(state.data, completeness)
+            is UiState.Success -> {
+                val scoped = CollectionAnalyticsUtil
+                    .filterBySpecialStatus(state.data, specialFilter)
+                    .let { list ->
+                        if (playStatus == null) list else list.filter { it.resolvedPlayStatus == playStatus }
+                    }
+                    .let { list ->
+                        if (qualityAudit == null) {
+                            list
+                        } else {
+                            list.filter { CollectionAnalyticsUtil.matchesQualityAuditFilter(it, qualityAudit) }
+                        }
+                    }
+                ConsoleFilterSummary.fromGames(scoped, completeness)
+            }
             else -> ConsoleFilterSummary()
         }
     }.stateIn(
@@ -238,6 +409,24 @@ class GameDexViewModel(private val repository: GameRepository) : ViewModel() {
         _selectedCompleteness.value = completeness
     }
 
+    fun setSelectedPlayStatus(status: PlayStatus?) {
+        _selectedPlayStatus.value = status
+    }
+
+    fun setSelectedSpecialFilter(filter: SpecialStatusFilter) {
+        _selectedSpecialFilter.value = filter
+    }
+
+    fun setSelectedQualityAuditFilter(filter: QualityAuditFilter?) {
+        _selectedQualityAuditFilter.value = filter
+    }
+
+    fun resetAdvancedFilters() {
+        _selectedPlayStatus.value = null
+        _selectedSpecialFilter.value = SpecialStatusFilter.ACTIVE
+        _selectedQualityAuditFilter.value = null
+    }
+
     fun setSortOrder(order: SortOrder) {
         _sortOrder.value = order
     }
@@ -267,6 +456,10 @@ class GameDexViewModel(private val repository: GameRepository) : ViewModel() {
 
     fun clearMessage() {
         _messageEvent.value = null
+    }
+
+    fun clearSnackbarEvent() {
+        _snackbarEvent.value = null
     }
 
     fun saveGame(game: GameItem) {
@@ -304,6 +497,54 @@ class GameDexViewModel(private val repository: GameRepository) : ViewModel() {
         )
         val updatedGame = game.withPriceAlert(updatedAlert)
         saveGame(updatedGame)
+    }
+
+    fun markGameReturned(game: GameItem) {
+        if (game.id.isBlank()) return
+        val previousLoanedTo = game.loanedTo
+        val previousLoanedDate = game.loanedDate
+        val updated = game.copy(loanedTo = "", loanedDate = "")
+        viewModelScope.launch {
+            val result = repository.updateGame(updated)
+            if (result.isSuccess) {
+                if (_selectedGameForDetail.value?.id == game.id) {
+                    _selectedGameForDetail.value = updated
+                }
+                _snackbarEvent.value = GameDexSnackbarEvent(
+                    message = "${game.title} marqué comme rendu !",
+                    actionLabel = if (previousLoanedTo.isNotBlank()) "Annuler" else null,
+                    onAction = if (previousLoanedTo.isNotBlank()) {
+                        {
+                            restoreGameLoan(
+                                game = updated,
+                                loanedTo = previousLoanedTo,
+                                loanedDate = previousLoanedDate
+                            )
+                        }
+                    } else {
+                        null
+                    }
+                )
+            } else {
+                _messageEvent.value = "Erreur lors de la mise à jour du prêt."
+            }
+        }
+    }
+
+    private fun restoreGameLoan(game: GameItem, loanedTo: String, loanedDate: String) {
+        if (game.id.isBlank()) return
+        val restored = game.copy(loanedTo = loanedTo, loanedDate = loanedDate)
+        viewModelScope.launch {
+            val result = repository.updateGame(restored)
+            if (result.isSuccess) {
+                if (_selectedGameForDetail.value?.id == game.id) {
+                    _selectedGameForDetail.value = restored
+                }
+                _messageEvent.value = "Prêt de ${game.title} rétabli ($loanedTo)."
+            } else {
+                _messageEvent.value = "Impossible d'annuler le retour du prêt."
+            }
+        }
     }
 
     fun deleteGame(gameId: String) {
@@ -344,6 +585,91 @@ class GameDexViewModel(private val repository: GameRepository) : ViewModel() {
         }
     }
 
+    fun restoreZipBackup(
+        prepared: PreparedZipRestore,
+        onPersistHardwareItem: (suspend (HardwareItem) -> Result<String>)? = null,
+        onProgress: (current: Int, total: Int, label: String) -> Unit = { _, _, _ -> },
+        onComplete: (Result<ZipRestoreSummary>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val totalOps = (if (prepared.newGamesToCreate.isNotEmpty()) 1 else 0) +
+                prepared.existingGamesToUpdate.size +
+                (if (onPersistHardwareItem != null) prepared.newHardwareToCreate.size else 0)
+            val safeTotal = totalOps.coerceAtLeast(1)
+            var doneOps = 0
+            var importedGamesCount = 0
+            var updatedExistingCount = 0
+            var importedHardwareCount = 0
+            var firstError: Throwable? = null
+
+            if (prepared.newGamesToCreate.isNotEmpty()) {
+                onProgress(doneOps, safeTotal, "Ajout de ${prepared.newGamesToCreate.size} jeu(x)...")
+                val batchRes = repository.importGamesBatch(prepared.newGamesToCreate)
+                if (batchRes.isSuccess) {
+                    importedGamesCount = batchRes.getOrNull() ?: prepared.newGamesToCreate.size
+                } else if (firstError == null) {
+                    firstError = batchRes.exceptionOrNull()
+                }
+                doneOps++
+                onProgress(doneOps, safeTotal, "Jeux ajoutés.")
+            }
+
+            for (existingGame in prepared.existingGamesToUpdate) {
+                onProgress(doneOps, safeTotal, "Mise à jour jaquette : ${existingGame.title}")
+                val updateRes = repository.updateGame(existingGame)
+                if (updateRes.isSuccess) {
+                    updatedExistingCount++
+                } else if (firstError == null) {
+                    firstError = updateRes.exceptionOrNull()
+                }
+                doneOps++
+                onProgress(doneOps, safeTotal, existingGame.title)
+            }
+
+            if (onPersistHardwareItem != null && prepared.newHardwareToCreate.isNotEmpty()) {
+                for (hw in prepared.newHardwareToCreate) {
+                    onProgress(doneOps, safeTotal, "Restauration matériel : ${hw.name}")
+                    val hwRes = onPersistHardwareItem(hw)
+                    if (hwRes.isSuccess) {
+                        importedHardwareCount++
+                    } else if (firstError == null) {
+                        firstError = hwRes.exceptionOrNull()
+                    }
+                    doneOps++
+                    onProgress(doneOps, safeTotal, hw.name)
+                }
+            }
+
+            val anythingSucceeded = importedGamesCount > 0 || updatedExistingCount > 0 || importedHardwareCount > 0
+            if (firstError != null && !anythingSucceeded) {
+                _messageEvent.value = "Erreur lors de la restauration ZIP : ${firstError.localizedMessage}"
+                onComplete(Result.failure(firstError))
+            } else {
+                val summary = ZipRestoreSummary(
+                    importedGames = importedGamesCount,
+                    restoredCovers = prepared.restoredCoversCount,
+                    updatedExistingGames = updatedExistingCount,
+                    importedHardware = importedHardwareCount,
+                    restoredHardwarePhotos = prepared.restoredHardwarePhotosCount
+                )
+                _messageEvent.value = buildString {
+                    append("Sauvegarde ZIP restaurée : $importedGamesCount jeu(x) ajouté(s)")
+                    if (summary.restoredCovers > 0) {
+                        append(", ${summary.restoredCovers} jaquette(s) restaurée(s)")
+                    }
+                    if (updatedExistingCount > 0) {
+                        append(", $updatedExistingCount fiche(s) mise(s) à jour")
+                    }
+                    if (importedHardwareCount > 0) {
+                        append(", $importedHardwareCount matériel(s)")
+                    }
+                    append(".")
+                }
+                onComplete(Result.success(summary))
+            }
+        }
+    }
+
     fun refreshAllGamePricesFromPriceCharting(context: Context) {
         if (_isPriceUpdating.value) return
         val appContext = context.applicationContext
@@ -354,12 +680,15 @@ class GameDexViewModel(private val repository: GameRepository) : ViewModel() {
                 val result = withContext(Dispatchers.IO) {
                     try {
                         val games = repository.observeGames(isWishlist = false).first()
+                            .filter { it.isActiveCollectionGame }
                         var updatedCount = 0
                         var oldValueTotal = 0.0
                         var newValueTotal = 0.0
+                        val finalOwnedGames = ArrayList<GameItem>(games.size)
 
                         for (game in games) {
                             oldValueTotal += game.estimatedValue
+                            var effectiveGame = game
                             val priceData = PriceChartingScraper.scrapePriceCharting(game.title, game.platform)
                             if (priceData != null) {
                                 val newPrice = MonthlyPriceUpdateWorker.selectPriceForGame(game, priceData)
@@ -369,6 +698,7 @@ class GameDexViewModel(private val repository: GameRepository) : ViewModel() {
                                     if (updateRes.isSuccess) {
                                         updatedCount++
                                         newValueTotal += newPrice
+                                        effectiveGame = updatedGame
                                     } else {
                                         newValueTotal += game.estimatedValue
                                     }
@@ -378,6 +708,12 @@ class GameDexViewModel(private val repository: GameRepository) : ViewModel() {
                             } else {
                                 newValueTotal += game.estimatedValue
                             }
+                            finalOwnedGames.add(effectiveGame)
+                        }
+
+                        if (finalOwnedGames.isNotEmpty()) {
+                            val monthlySnapshot = CollectionValuationSnapshot.fromGames(finalOwnedGames)
+                            repository.saveValuationSnapshot(monthlySnapshot)
                         }
 
                         PriceChartingPreferenceManager.recordSuccessfulUpdate(
@@ -396,7 +732,7 @@ class GameDexViewModel(private val repository: GameRepository) : ViewModel() {
 
                 if (result.isSuccess) {
                     val (count, diff) = result.getOrThrow()
-                    val diffStr = if (diff >= 0) "+${String.format(java.util.Locale.FRANCE, "%.2f", diff)} €" else "${String.format(java.util.Locale.FRANCE, "%.2f", diff)} €"
+                    val diffStr = CurrencyFormatUtil.formatSignedEuro(diff)
                     _messageEvent.value = "Actualisation terminée : $count jeu(x) mis à jour ($diffStr) !"
                 } else {
                     _messageEvent.value = "Erreur lors de l'actualisation PriceCharting : ${result.exceptionOrNull()?.localizedMessage}"
@@ -435,7 +771,7 @@ class GameDexViewModel(private val repository: GameRepository) : ViewModel() {
                 if (_selectedGameForDetail.value?.id == updatedGame.id) {
                     _selectedGameForDetail.value = updatedGame
                 }
-                _messageEvent.value = "Cote de \"${game.title}\" mise à jour : ${String.format(java.util.Locale.FRANCE, "%.2f", price)} € (PriceCharting)"
+                _messageEvent.value = "Cote de \"${game.title}\" mise à jour : ${CurrencyFormatUtil.formatEuro(price)} (PriceCharting)"
                 onComplete?.invoke(Result.success(price))
             } else {
                 val err = result.exceptionOrNull() ?: Exception("Erreur inconnue")
@@ -467,11 +803,14 @@ class GameDexViewModel(private val repository: GameRepository) : ViewModel() {
         private val TITLE_ASC_COMPARATOR: Comparator<GameItem> =
             compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }
 
-        fun factory(repository: GameRepository): ViewModelProvider.Factory {
+        fun factory(
+            repository: GameRepository,
+            appContext: Context? = null
+        ): ViewModelProvider.Factory {
             return object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return GameDexViewModel(repository) as T
+                    return GameDexViewModel(repository, appContext) as T
                 }
             }
         }

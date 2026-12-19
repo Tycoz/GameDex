@@ -30,6 +30,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,12 +45,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.GameItem
+import com.example.data.model.HardwareItem
 import com.example.ui.components.importing.ImportPreviewStep
 import com.example.ui.components.importing.ImportSourceSelectionStep
+import com.example.ui.components.importing.ZipRestorePreviewStep
 import com.example.ui.theme.EmeraldMint
 import com.example.util.CsvImportUtil
 import com.example.util.CsvParseResult
 import com.example.util.MultiFormatImportUtil
+import com.example.util.PreparedZipRestore
+import com.example.util.ZipBackupImportUtil
+import com.example.util.ZipBackupInspection
+import com.example.util.ZipRestoreDuplicateMode
+import com.example.util.ZipRestoreSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -75,13 +83,25 @@ private val SUPPORTED_IMPORT_MIME_TYPES = arrayOf(
     "*/*"
 )
 
+private val SUPPORTED_ZIP_MIME_TYPES = arrayOf(
+    "application/zip",
+    "application/x-zip-compressed",
+    "application/octet-stream"
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ImportCollectionSheet(
     existingGames: List<GameItem>,
     onImportConfirmed: (List<GameItem>, onResult: (Boolean) -> Unit) -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    existingHardware: List<HardwareItem> = emptyList(),
+    onZipRestoreConfirmed: ((
+        PreparedZipRestore,
+        onProgress: (Int, Int, String) -> Unit,
+        onComplete: (Result<ZipRestoreSummary>) -> Unit
+    ) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -100,6 +120,18 @@ fun ImportCollectionSheet(
     var destinationMode by remember { mutableStateOf(ImportDestinationMode.ORIGINAL) }
     var skipExistingDuplicates by remember { mutableStateOf(true) }
 
+    // Complete ZIP Backup Restore state
+    var selectedZipUri by remember { mutableStateOf<Uri?>(null) }
+    var zipInspection by remember { mutableStateOf<ZipBackupInspection?>(null) }
+    var isLoadingZip by remember { mutableStateOf(false) }
+    var zipDuplicateMode by remember { mutableStateOf(ZipRestoreDuplicateMode.MERGE_MISSING_COVERS) }
+    var isRestoringZip by remember { mutableStateOf(false) }
+    var zipProgressCurrent by remember { mutableIntStateOf(0) }
+    var zipProgressTotal by remember { mutableIntStateOf(0) }
+    var zipProgressStatusText by remember { mutableStateOf("") }
+    var zipRestoreError by remember { mutableStateOf<String?>(null) }
+    var zipRestoreSummary by remember { mutableStateOf<ZipRestoreSummary?>(null) }
+
     // Map of game index -> Boolean (selected for import)
     val selectionMap = remember(parseResult) {
         mutableStateMapOf<Int, Boolean>().apply {
@@ -108,6 +140,41 @@ fun ImportCollectionSheet(
     }
 
     var lastErrorMessage by remember { mutableStateOf<String?>(null) }
+
+    // Android Storage Access Framework picker for complete .ZIP backup archives
+    val zipPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            isLoadingZip = true
+            lastErrorMessage = null
+            zipRestoreError = null
+            zipRestoreSummary = null
+            coroutineScope.launch {
+                try {
+                    val inspection = ZipBackupImportUtil.inspectBackupUri(
+                        context = context,
+                        uri = uri,
+                        existingGames = existingGames
+                    )
+                    if (inspection.isValid) {
+                        selectedZipUri = uri
+                        zipInspection = inspection
+                        parseResult = null
+                        lastErrorMessage = null
+                    } else {
+                        selectedZipUri = null
+                        zipInspection = null
+                        val err = inspection.errorMessage ?: "Archive ZIP invalide ou vide."
+                        lastErrorMessage = err
+                        Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                    }
+                } finally {
+                    isLoadingZip = false
+                }
+            }
+        }
+    }
 
     // Android Storage Access Framework picker for CSV / Excel / OpenDocument / Calendar files
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -213,7 +280,7 @@ fun ImportCollectionSheet(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Google Sheets, ODS/ODT, XLS/XLSX, VCS ou CSV",
+                            text = "ZIP complet, Google Sheets, ODS/ODT, XLS/XLSX, VCS ou CSV",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -234,11 +301,116 @@ fun ImportCollectionSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            val activeZipInspection = zipInspection
+            val activeZipUri = selectedZipUri
             val activeResult = parseResult
-            if (activeResult == null || activeResult.games.isEmpty()) {
+            if (activeZipInspection != null && activeZipInspection.isValid && activeZipUri != null) {
+                ZipRestorePreviewStep(
+                    inspection = activeZipInspection,
+                    duplicateMode = zipDuplicateMode,
+                    onDuplicateModeChanged = { zipDuplicateMode = it },
+                    isRestoring = isRestoringZip,
+                    progressCurrent = zipProgressCurrent,
+                    progressTotal = zipProgressTotal,
+                    progressStatusText = zipProgressStatusText,
+                    errorMessage = zipRestoreError,
+                    restoreSummary = zipRestoreSummary,
+                    onChangeFile = {
+                        selectedZipUri = null
+                        zipInspection = null
+                        zipRestoreError = null
+                        zipRestoreSummary = null
+                    },
+                    onConfirmRestore = {
+                        if (isRestoringZip) return@ZipRestorePreviewStep
+                        isRestoringZip = true
+                        zipRestoreError = null
+                        zipProgressCurrent = 0
+                        zipProgressTotal = activeZipInspection.detectedCoverCount.coerceAtLeast(1)
+                        zipProgressStatusText = "Extraction des jaquettes locales..."
+                        coroutineScope.launch {
+                            val preparedResult = ZipBackupImportUtil.prepareRestoreFromUri(
+                                context = context,
+                                uri = activeZipUri,
+                                inspection = activeZipInspection,
+                                existingGames = existingGames,
+                                duplicateMode = zipDuplicateMode,
+                                existingHardware = existingHardware,
+                                onProgress = { current, total, label ->
+                                    zipProgressCurrent = current
+                                    zipProgressTotal = total
+                                    zipProgressStatusText = "Extraction jaquettes : $current / $total ($label)"
+                                }
+                            )
+                            preparedResult.onFailure { err ->
+                                isRestoringZip = false
+                                zipRestoreError = err.localizedMessage ?: "Échec de l'extraction de l'archive ZIP."
+                            }.onSuccess { prepared ->
+                                val hasWork = prepared.newGamesToCreate.isNotEmpty() ||
+                                    prepared.existingGamesToUpdate.isNotEmpty() ||
+                                    prepared.newHardwareToCreate.isNotEmpty()
+                                if (!hasWork) {
+                                    isRestoringZip = false
+                                    zipRestoreSummary = ZipRestoreSummary(
+                                        importedGames = 0,
+                                        restoredCovers = 0,
+                                        updatedExistingGames = 0,
+                                        importedHardware = 0
+                                    )
+                                    Toast.makeText(
+                                        context,
+                                        "Votre collection est déjà à jour avec cette sauvegarde.",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                    return@onSuccess
+                                }
+
+                                val restoreHandler = onZipRestoreConfirmed
+                                if (restoreHandler != null) {
+                                    zipProgressStatusText = "Enregistrement dans votre collection..."
+                                    restoreHandler(
+                                        prepared,
+                                        { current, total, label ->
+                                            zipProgressCurrent = current
+                                            zipProgressTotal = total
+                                            zipProgressStatusText = label
+                                        },
+                                        { result ->
+                                            isRestoringZip = false
+                                            result.onSuccess { summary ->
+                                                zipRestoreSummary = summary
+                                            }.onFailure { err ->
+                                                zipRestoreError = err.localizedMessage
+                                                    ?: "Erreur lors de l'enregistrement des données."
+                                            }
+                                        }
+                                    )
+                                } else {
+                                    // Fallback when only basic onImportConfirmed is wired
+                                    onImportConfirmed(prepared.newGamesToCreate) { ok ->
+                                        isRestoringZip = false
+                                        if (ok) {
+                                            zipRestoreSummary = ZipRestoreSummary(
+                                                importedGames = prepared.newGamesToCreate.size,
+                                                restoredCovers = prepared.restoredCoversCount,
+                                                updatedExistingGames = 0
+                                            )
+                                        } else {
+                                            zipRestoreError = "La restauration a échoué."
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    onCloseAfterSuccess = onDismiss
+                )
+            } else if (activeResult == null || activeResult.games.isEmpty()) {
                 ImportSourceSelectionStep(
                     lastErrorMessage = lastErrorMessage,
                     isLoadingFile = isLoadingFile,
+                    isLoadingZip = isLoadingZip,
+                    onPickZipBackup = { zipPickerLauncher.launch(SUPPORTED_ZIP_MIME_TYPES) },
                     isGoogleSheetsActive = isGoogleSheetsActive,
                     onToggleGoogleSheets = { isGoogleSheetsActive = !isGoogleSheetsActive },
                     googleSheetUrlInput = googleSheetUrlInput,

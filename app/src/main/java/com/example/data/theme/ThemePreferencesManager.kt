@@ -2,6 +2,7 @@ package com.example.data.theme
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
 import androidx.core.content.edit
 
 enum class AppThemeMode(val storageKey: String, val label: String) {
@@ -19,6 +20,8 @@ enum class AppThemeMode(val storageKey: String, val label: String) {
 object ThemePreferencesManager {
     private const val PREFS_NAME = "gamedex_theme_prefs"
     private const val KEY_THEME_MODE = "app_theme_mode"
+    private const val KEY_USE_AMOLED_BLACK = "use_amoled_black"
+    private const val KEY_USE_DYNAMIC_COLORS = "use_dynamic_colors"
 
     private fun prefs(context: Context): SharedPreferences {
         return context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -35,12 +38,47 @@ object ThemePreferencesManager {
         }
     }
 
+    fun getUseAmoledBlack(context: Context): Boolean {
+        return prefs(context).getBoolean(KEY_USE_AMOLED_BLACK, false)
+    }
+
+    fun setUseAmoledBlack(context: Context, enabled: Boolean) {
+        prefs(context).edit {
+            putBoolean(KEY_USE_AMOLED_BLACK, enabled)
+        }
+    }
+
+    fun getUseDynamicColors(context: Context): Boolean {
+        return prefs(context).getBoolean(KEY_USE_DYNAMIC_COLORS, false)
+    }
+
+    fun setUseDynamicColors(context: Context, enabled: Boolean) {
+        prefs(context).edit {
+            putBoolean(KEY_USE_DYNAMIC_COLORS, enabled)
+        }
+    }
+
+    fun isDynamicColorSupported(sdkInt: Int = Build.VERSION.SDK_INT): Boolean {
+        return sdkInt >= Build.VERSION_CODES.S
+    }
+
     fun resolveIsDarkTheme(mode: AppThemeMode, isSystemInDarkTheme: Boolean): Boolean {
         return when (mode) {
             AppThemeMode.LIGHT -> false
             AppThemeMode.DARK -> true
             AppThemeMode.SYSTEM -> isSystemInDarkTheme
         }
+    }
+
+    fun resolveUseAmoledBlack(isDarkTheme: Boolean, useAmoledBlack: Boolean): Boolean {
+        return isDarkTheme && useAmoledBlack
+    }
+
+    fun resolveUseDynamicColors(
+        useDynamicColors: Boolean,
+        sdkInt: Int = Build.VERSION.SDK_INT
+    ): Boolean {
+        return useDynamicColors && isDynamicColorSupported(sdkInt)
     }
 
     fun nextQuickToggleMode(currentMode: AppThemeMode, isSystemInDarkTheme: Boolean): AppThemeMode {

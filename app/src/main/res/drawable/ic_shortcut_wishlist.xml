@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Background badge -->
+    <path
+        android:fillColor="#FFF5DB"
+        android:pathData="M24,2A22,22 0 1,1 2,24A22,22 0 0,1 24,2Z" />
+    <!-- Bookmark with plus icon -->
+    <path
+        android:fillColor="#D97706"
+        android:pathData="M31,12H17C15.34,12 14,13.34 14,15V36L24,31.5L34,36V15C34,13.34 32.66,12 31,12ZM29,23H25.5V26.5H22.5V23H19V20H22.5V16.5H25.5V20H29V23Z" />
+</vector>

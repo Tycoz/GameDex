@@ -3,171 +3,188 @@
 [![Build & Release APK](https://github.com/Tycoz/GameDex/actions/workflows/build-apk.yml/badge.svg)](https://github.com/Tycoz/GameDex/actions/workflows/build-apk.yml)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?logo=kotlin&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-3DDC84?logo=android&logoColor=white)
-![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?logo=jetpackcompose&logoColor=white)
+![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)
 
-**GameDex** est une application Android native de gestion de collection de jeux vidéo physiques inspirée de Discogs. Elle permet de cataloguer vos jeux possédés et votre wishlist, d'évaluer l'état physique de chaque exemplaire, de suivre la valeur marchande de votre ludothèque et de lancer des recherches pré-filtrées sur Vinted et eBay.
+**GameDex** est une application Android native de gestion de collection physique de jeux vidéo et de matériel (consoles, manettes et accessoires), inspirée de l'ergonomie de Discogs. Conçue en Kotlin et Jetpack Compose (Material Design 3), elle combine inventaire détaillé, suivi patrimonial, scanner de codes-barres hors ligne, enrichissement en ligne et sauvegarde portable.
 
 ## Aperçu
 
-<!-- Déposez vos captures d'écran dans un dossier docs/screenshots/ et mettez à jour les noms de fichiers ci-dessous -->
-| Collection (Vue Grille) | Wishlist & Prix max | Statistiques | Éditeur de jaquette |
+<!-- Ajoutez vos captures d'écran dans docs/screenshots/ en conservant les noms de fichiers ci-dessous. -->
+
+| Collection | Matériel | Wishlist | Statistiques |
 | :---: | :---: | :---: | :---: |
-| ![Collection](docs/screenshots/collection.png) | ![Wishlist](docs/screenshots/wishlist.png) | ![Statistiques](docs/screenshots/stats.png) | ![Éditeur photo](docs/screenshots/editor.png) |
+| ![Collection](docs/screenshots/collection.png) | ![Matériel](docs/screenshots/hardware.png) | ![Wishlist](docs/screenshots/wishlist.png) | ![Statistiques](docs/screenshots/stats.png) |
+
+---
 
 ## Fonctionnalités principales
 
-### 1. Gestion de la Collection (onglet Collection)
+### 1. Gestion de la Collection (onglet `Collection`)
 
-- **Catalogue personnel synchronisé dans le cloud :** affichage des jeux possédés avec jaquette, plateforme, région, complétude, année, note et cote estimée.
-- **Double mode d'affichage (Vue Liste / Vue Grille) :**
-  - Bascule instantanée entre la Vue Liste détaillée et la Vue Grille en mosaïque de jaquettes grâce au bouton dédié aligné à droite du sélecteur de consoles.
-  - Préférence d'affichage mémorisée automatiquement sur l'appareil.
-- **Recherche, tri et filtrage avancés :**
-  - Barre de recherche instantanée (titre, console, éditeur, code-barres).
-  - Tri par titre (A-Z), valeur estimée (↓), note (↓), année de sortie (↓) ou derniers ajouts, et filtre par complétude (CIB, Loose, Boîte sans notice, Neuf scellé).
-  - **Sélecteur unique de consoles avec Bottom Sheet :** bouton pilule affichant `Toutes les consoles (X)` (ou `[Console] (Y)` avec croix `✕` de réinitialisation rapide), ouvrant une feuille inférieure listant les consoles présentes dans votre collection avec leurs compteurs dynamiques.
-- **En-tête rétractable au défilement :** lorsque vous faites défiler vers le bas (en Vue Liste comme en Vue Grille), les filtres se replient pour laisser un maximum d'espace à la collection et réapparaissent automatiquement dès que vous remontez.
-- **Sélection multiple & changement de console en lot :** un appui long sur n'importe quelle carte active le mode sélection multiple afin de sélectionner plusieurs jeux (ou tout sélectionner/désélectionner) et modifier leur console cible en une seule opération.
+- **Synchronisation cloud sécurisée** : persistance temps réel dans Firebase Firestore, strictement cloisonnée par utilisateur connecté via Google Sign-In.
+- **Navigation fluide et ergonomie de catalogue** : bascule **Liste / Grille** mémorisée entre les sessions, en-tête escamotable au défilement et sélecteur unique de console via une feuille inférieure (`ConsoleFilterBottomSheet`) affichant des compteurs dynamiques par plateforme.
+- **Actions par lot** : sélection multiple pour modifier la plateforme ou gérer plusieurs titres simultanément.
+- **Suivi collectionneur intégré** :
+  - **Backlog** : suivi de l'avancement de jeu (`À faire`, `En cours`, `Terminé`, `100 %`, `Abandonné`) avec filtres dédiés dans la feuille de filtres avancés.
+  - **Gestion des prêts** : enregistrement de l'emprunteur (`Prêté à`) et de la date, badge discret sur les cartes, bouton rapide « Marquer comme rendu » et filtre dédié « Jeux prêtés ».
+  - **Doublons & revente** : statut de possession (`Conservé`, `À vendre ou à échanger`, `Vendu` masqué par défaut de la collection active) et suivi du prix de vente réellement encaissé.
+  - **Métadonnées physiques** : type d'édition (`Standard`, `Collector`, `Platinum`, `Limited Run`, etc.), provenance d'achat et lieu de rangement.
 
-### 2. Wishlist & Recherche intelligente Vinted / eBay (onglet Wishlist)
+### 2. Inventaire du Matériel (onglet `Matériel`)
 
-- **Résumé des recherches :** encart récapitulatif indiquant le nombre de jeux recherchés (accord singulier/pluriel), le budget total estimé et le sélecteur de consoles pleine largeur avec Bottom Sheet (en-tête rétractable au défilement).
-- **Prix maximum souhaité par jeu :**
-  - Encart dédié directement sur chaque carte avec édition rapide au crayon (et mise en avant ambre en pointillés lorsqu'aucun prix max n'est encore défini).
-  - Pré-remplissage rapide (`-20 %` de la cote estimée).
-- **Boutons de recherche directe pré-filtrés Vinted & eBay :**
-  - Génération automatique de liens dynamiques pré-remplis combinant le titre, la console (plus `complet` si l'état souhaité est CIB), le prix maximum défini et le tri par nouveauté.
-- **Accès rapide à la jaquette :** un appui direct sur la miniature d'un jeu dans la Wishlist ouvre un menu rapide pour recadrer la jaquette existante, prendre ou importer une nouvelle photo à recadrer, ou accéder à la fiche complète.
-- **Ajout contextuel :** le bouton flottant ambre `+` sur l'onglet Wishlist ouvre le formulaire avec la destination **Wishlist** pré-sélectionnée par défaut.
+- **Catalogue matériel complet** : inventaire dédié aux **Consoles**, **Manettes** et **Accessoires** associés au catalogue de plateformes de l'application.
+- **Fiche détaillée orientée collectionneur** : variante ou coloris, édition limitée, présence de la boîte, de la notice et des câbles d'origine, numéro de série copiable en un clic, modifications matérielles ou logicielles (ex. `CFW`, écran `IPS`, `Recap`), état physique, valorisation et photo recadrable.
+- **Recherche et filtrage** : recherche instantanée (incluant le numéro de série et les modifications) combinée aux filtres par catégorie.
 
-### 3. Statistiques, Valorisation & Apparence (onglet Stats)
+### 3. Wishlist & Recherche multi-plateformes (onglet `Wishlist`)
 
-- **Tableau de bord financier :** valeur marchande estimée totale, total investi, plus-value estimée et rendement en pourcentage.
-- **Actualisation des cotes via PriceCharting :**
-  - Mise à jour manuelle de toute la collection (ou par jeu depuis sa fiche) selon la complétude (Loose, CIB, Neuf/Scellé, Gradé).
-  - Mise à jour automatique mensuelle en arrière-plan avec historique de la dernière passe et notification récapitulative.
-- **Analyses visuelles :** compteurs Collection vs Wishlist, répartition par console/plateforme, répartition par complétude physique et Top 5 des pièces les plus cotées.
-- **Thème Clair, Sombre ou Système :** sélecteur d'apparence accessible depuis le menu profil en haut à droite et dans l'onglet Stats, avec sauvegarde automatique de la préférence.
+- **Suivi de recherche ciblé** : bandeau de synthèse (compteur accordé au singulier/pluriel et budget estimé), édition rapide du prix cible maximum (avec suggestion automatique `-20 %`) et accès direct au recadrage de la jaquette par appui sur la vignette.
+- **4 liens de recherche directe pré-filtrés** pour chaque titre recherché :
+  - **Vinted**
+  - **Leboncoin** (catégorie *Jeux vidéo*, plafond de prix maximum appliqué et tri du plus récent au plus ancien)
+  - **eBay**
+  - **eBay Vendus** (*Sold Listings*, pour vérifier les prix réellement conclus)
 
-### 4. Fiche descriptive & Formulaire d'ajout / édition
+### 4. Statistiques & Suivi Patrimonial (onglet `Stats`)
 
-- **Fiche descriptive du jeu :**
-  - Affichage complet des métadonnées (titre, console, éditeur, année, région, format, note en étoiles, code-barres, date d'achat, notes).
-  - **Affichage plein écran de la jaquette :** un clic sur la jaquette ouvre une visionneuse dédiée en grand format (`FullScreenCoverDialog`).
-  - **Gradation physique :** état de la boîte, de la notice et du support (cartouche/disque).
-  - Actualisation unitaire PriceCharting et enrichissement automatique des informations/jaquette.
-  - Pour les jeux en wishlist : boutons de recherche directe Vinted & eBay, édition du prix max souhaité et bouton **« Transférer dans ma Collection »** lors de l'acquisition.
-- **Formulaire complet :** création et modification de jeux avec sélecteur de consoles multi-générations (1re à 9e génération), destination Collection ou Wishlist, prix max souhaité, notation, gradation et gestion de la jaquette.
+- **Indicateurs financiers** : valeur estimée de la collection, total investi, plus-value estimée et rendement global, avec formatage monétaire français en euros (séparateur de milliers par espace insécable et deux décimales).
+- **Évolution patrimoniale** : graphique natif Jetpack Compose (`ValuationHistoryChart`) traçant mois par mois la valeur estimée et le total investi à partir des instantanés mensuels Firestore (`valuation_snapshots`), alimentés automatiquement par `MonthlyPriceUpdateWorker` ainsi que lors des mises à jour manuelles.
+- **Ventes & Plus-value réalisée** : distinction explicite entre la plus-value latente du patrimoine conservé et la plus-value réellement encaissée sur les jeux vendus.
+- **Patrimoine Matériel & Global** : agrégation Jeux + Matériel, répartition du Backlog, distribution par console et par complétude, ainsi que le Top 5 des pièces les plus cotées.
+- **Cotes PriceCharting.com** : actualisation manuelle à la demande ou automatisée chaque mois en arrière-plan via WorkManager.
+- **Apparence globale** : le sélecteur de thème (**Clair / Sombre / Auto**) est accessible à tout moment depuis le menu profil situé en haut à droite de l'application (et non plus dans l'onglet Statistiques).
 
-### 5. Scanner photo & Éditeur manuel de jaquette (façon Google Photos)
+### 5. Scanner Code-barres (ML Kit), Photo IA, Éditeur de jaquette & Raccourcis Android
 
-- **Scan par photo ou galerie :** capture via l'appareil photo ou sélection sans permission large via le sélecteur photo Android (`PickVisualMedia`), avec identification assistée et préremplissage des champs.
-- **Éditeur manuel interactif** (accessible après capture/import, depuis le formulaire ou en un clic sur une miniature de la Wishlist) :
-  - **Recadrage libre tactile :** poignées sur les 4 coins, les 4 bords et déplacement du cadre avec grille des tiers.
-  - **Redressement fin :** règle graduée de rotation de `-45°` à `+45°` avec zoom automatique anti-bordures noires.
-  - **Actions rapides :** rotation `-90°`, `+90°`, Miroir horizontal, recadrage Auto intelligent des bords et Réinitialiser.
-  - **Stockage local sécurisé** des jaquettes recadrées dans le stockage privé interne de l'application.
+- **Scanner EAN/UPC hors ligne (Google ML Kit embarqué)** : décodage local sans téléchargement préalable (`com.google.mlkit:barcode-scanning`), viseur CameraX et contrôle de la lampe torche. Effectue une vérification instantanée dans la Collection et la Wishlist locales (zéro requête réseau, zéro quota API).
+- **Résolution en ligne en cascade** : lorsqu'un code-barres est absent de la collection locale, `BarcodeOnlineLookupService` interroge successivement **PriceCharting**, puis **UPCitemdb**, avec bascule vers la reconnaissance Photo / IA pour pré-remplir automatiquement `GameFormDialog`.
+- **Reconnaissance par Photo IA & Éditeur de jaquette** : identification visuelle de jaquettes via Firebase AI Logic et éditeur manuel inspiré de Google Photos (`CoverPhotoEditorDialog`) proposant recadrage libre, règle d'inclinaison de `-45°` à `+45°`, rotations `-90°` / `+90°`, miroir horizontal, recadrage automatique et stockage local privé (`GameCoverStorage`).
+- **Raccourcis d'application Android (App Shortcuts)** : accès rapide par appui long sur l'icône GameDex aux actions *Scanner un jeu* et *Ajouter à la Wishlist*.
 
-### 6. Scraper, Import & Export multi-formats
+### 6. Scraper, Import universel, Export PDF Assurance & Sauvegarde complète ZIP
 
-- **Scraper intégré :** recherche par nom de jeu et console optionnelle pour récupérer automatiquement jaquette, éditeur, année, genre, description et cotes PriceCharting (Loose, CIB, Neuf).
-- **Import universel :**
-  - Fichiers pris en charge : `.csv`, `.tsv`, `.xlsx`, `.xls`, `.ods`, `.odt`, `.vcs` / `.ics` / `.vcf`.
-  - Import direct via un lien Google Sheets partagé ou par collage de texte CSV/TSV.
-  - Détection automatique du séparateur, correspondance souple des en-têtes (FR/EN) et aperçu avant import en lot dans Firestore.
-- **Export CSV structuré :**
-  - Encodage UTF-8 avec BOM (compatible accents français sous Excel, Google Sheets et Numbers) et choix du séparateur (`,` ou `;`).
-  - Filtrage par périmètre (Jeux possédés, Wishlist, Tous les jeux) et par console.
-  - Enregistrement local sur l'appareil (Storage Access Framework), envoi vers Google Drive, partage système ou copie dans le presse-papiers.
+- **Scraper intégré** : récupération assistée de la jaquette, des métadonnées et des cotes PriceCharting depuis `GameScraperSheet`.
+- **Export CSV** : encodage UTF-8 avec BOM, choix du séparateur (`,` ou `;`), filtrage par périmètre (`Collection`, `Wishlist`, `Tous`) et par console, incluant l'ensemble des champs collectionneur.
+- **Export PDF natif « Dossier d'assurance »** : génération paginée au format A4 via `android.graphics.pdf.PdfDocument`, comprenant un récapitulatif financier, le tableau des jeux avec vignettes et une section matériel optionnelle intégrant les numéros de série.
+- **Sauvegarde & restauration complète en archive `.ZIP`** : moteur natif basé sur `java.util.zip` (sans dépendance externe) regroupant `collection.csv`, le dossier `covers/` et le matériel optionnel. La restauration s'effectue directement depuis `ImportCollectionSheet` avec gestion intelligente des doublons et jaquettes manquantes ainsi qu'une protection contre l'attaque *Zip Slip*.
+- **Import universel** : prise en charge des fichiers `.csv`, `.tsv`, `.xlsx`, `.xls`, `.ods`, `.odt`, `.vcs`, `.ics`, `.vcf`, des liens Google Sheets publics et du collage de texte brut.
+
+---
 
 ## Architecture technique
 
-| Couche | Technologies et composants |
+| Couche | Technologies et composants utilisés |
 | :--- | :--- |
-| **Langage & UI** | Kotlin, Jetpack Compose, Material Design 3 (mode clair/sombre adaptatif, affichage edge-to-edge) |
-| **Architecture** | MVVM (`GameDexViewModel` avec `StateFlow` / `collectAsStateWithLifecycle` et états scellés `UiState`) |
-| **Authentification** | Google Sign-In via Jetpack `CredentialManager` et Firebase Authentication |
-| **Base de données** | Firebase Firestore avec synchronisation temps réel et isolation par utilisateur (`users/{uid}/games`) contrôlée par `firestore.rules` |
-| **Réseau & médias** | OkHttp (scraping et requêtes API), Coil (chargement et cache mémoire/disque via `ImageLoaderFactory`), `FileProvider` |
-| **Arrière-plan** | WorkManager (`MonthlyPriceUpdateWorker` mensuel) avec canal de notifications dédié (`PriceChartingNotificationHelper`) |
+| **Interface & Design** | Kotlin, Jetpack Compose, Material Design 3, affichage Edge-to-Edge (`enableEdgeToEdge`, gestion des `WindowInsets`) |
+| **Architecture & État** | MVVM (`GameDexViewModel`, `HardwareViewModel`), Kotlin Coroutines, `StateFlow` / `collectAsStateWithLifecycle` |
+| **Authentification & Cloud** | Jetpack `CredentialManager` (Google Sign-In), Firebase Authentication, Cloud Firestore (`users/{uid}/games`, `users/{uid}/hardware`, `users/{uid}/valuation_snapshots`) protégé par `firestore.rules` |
+| **Réseau, Médias & Vision** | OkHttp (`NetworkClient`), Coil, CameraX, Google ML Kit Barcode Scanning embarqué, Firebase AI Logic, `FileProvider`, `PdfDocument`, `java.util.zip` |
+| **Arrière-plan & Système** | `WorkManager` (`MonthlyPriceUpdateWorker`, `MonthlyPriceUpdateScheduler`), notifications locales (`PriceChartingNotificationHelper`), `ShortcutManagerCompat` (`AppShortcutsManager`) |
+
+---
 
 ## Structure principale du projet
 
-- `app/src/main/java/com/example/MainActivity.kt` & `GameDexApplication.kt` : point d'entrée, gestion du thème et de l'authentification, configuration globale du chargeur d'images.
-- `app/src/main/java/com/example/ui/` :
-  - `GameDexApp.kt` & `GameDexViewModel.kt` : navigation par onglets, coordination des modales, compteurs dynamiques par console et logique de filtrage/tri/batch.
-  - `tabs/` : `CollectionTab.kt`, `WishlistTab.kt`, `StatsTab.kt`.
-  - `components/` : `GameCard.kt`, `GameGridCard.kt`, `WishlistGameCard.kt`, `WishlistCoverQuickEditSheet.kt`, `GameDetailSheet.kt`, `FullScreenCoverDialog.kt`, `GameFormDialog.kt`, `ConsoleFilterBottomSheet.kt`, `ConsolePickerSheet.kt`, `CollapsibleHeaderScrollState.kt`, `CoverPhotoEditorDialog.kt`, `CropOverlayCanvas.kt`, `QrScanDialog.kt`, `GameScraperSheet.kt`, `ImportCollectionSheet.kt`, `ExportCollectionSheet.kt`, `ThemeModeSelector.kt`.
-    - `detail/` : sous-composants modulaires de la fiche détaillée (`GameDetailSheet`).
-    - `form/` : gestion d'état et sections modulaires du formulaire (`GameFormDialog`).
-    - `importing/` : étapes et cartes d'aperçu de l'import multi-formats (`ImportCollectionSheet`).
-    - `qr/` : sous-composants du scanner photo et codes (`QrScanDialog`).
-  - `auth/` : `SignInScreen.kt`, `AuthManager.kt`.
-  - `theme/` : `Color.kt`, `Theme.kt`, `Type.kt`.
-- `app/src/main/java/com/example/data/` : modèles (`GameItem`, `ConsolePlatform`, `CatalogGame`), dépôt Firestore (`GameRepository.kt`), stockage local sécurisé des jaquettes (`GameCoverStorage.kt`) et préférences (`ThemePreferencesManager.kt`, `CollectionViewPreferencesManager.kt`, `PriceChartingPreferenceManager.kt`).
-- `app/src/main/java/com/example/ai/` : reconnaissance photo (`GameImageRecognitionService.kt`), scraping jeu (`GameScraperService.kt`) et cotes (`PriceChartingScraper.kt`).
-- `app/src/main/java/com/example/util/` : géométrie et recadrage photo (`CropGeometry.kt`, `GameCoverCropUtil.kt`, `CameraPhotoHelper.kt`), génération d'URL Vinted/eBay (`MarketplaceSearchUrlBuilder.kt`), import (`CsvImportUtil.kt`, `MultiFormatImportUtil.kt`) et export (`CsvExportUtil.kt`).
-- `app/src/main/java/com/example/worker/` & `notification/` : planification périodique mensuelle (`MonthlyPriceUpdateWorker.kt`, `MonthlyPriceUpdateScheduler.kt`) et notifications locales (`PriceChartingNotificationHelper.kt`).
+```text
+GameDex/
+├── .github/workflows/
+│   └── build-apk.yml                    # Pipeline CI/CD de compilation et publication GitHub Release
+├── firestore.rules                      # Règles de sécurité Firestore par utilisateur (games, hardware, valuation_snapshots)
+└── app/
+    ├── build.gradle.kts                 # Configuration Android (compileSdk 36, minSdk 24, targetSdk 36) et dépendances
+    └── src/main/java/com/example/
+        ├── GameDexApplication.kt        # Point d'entrée Application (initialisation WorkManager / Firebase)
+        ├── MainActivity.kt              # Activité principale Edge-to-Edge et gestion des App Shortcuts
+        ├── ai/                          # Services réseau & IA (BarcodeOnlineLookupService, GameImageRecognitionService, GameScraperService, PriceChartingScraper)
+        ├── data/
+        │   ├── model/                   # Modèles Firestore & enums (GameItem, GameCollectorEnums, HardwareItem, CollectionValuationSnapshot, ConsolePlatform, CatalogGame)
+        │   ├── network/                 # Client HTTP partagé (NetworkClient)
+        │   ├── preferences/             # Préférences d'affichage (CollectionViewPreferencesManager)
+        │   ├── pricecharting/           # Préférences de mise à jour des cotes (PriceChartingPreferenceManager)
+        │   ├── repository/              # Couche Firestore (GameRepository, HardwareRepository)
+        │   ├── storage/                 # Stockage privé des jaquettes locales (GameCoverStorage)
+        │   └── theme/                   # Préférences de thème Clair / Sombre / Auto (ThemePreferencesManager)
+        ├── notification/                # Notifications locales de mise à jour des cotes (PriceChartingNotificationHelper)
+        ├── ui/
+        │   ├── GameDexApp.kt            # Shell principal, navigation par onglets et menu profil (thème)
+        │   ├── GameDexViewModel.kt      # État et logique métier Collection, Wishlist, Stats, Import/Export
+        │   ├── HardwareViewModel.kt     # État et logique métier de l'inventaire Matériel
+        │   ├── auth/                    # Authentification Google / Firebase (AuthManager, SignInScreen)
+        │   ├── tabs/                    # Écrans principaux (CollectionTab, HardwareTab, WishlistTab, StatsTab)
+        │   ├── theme/                   # Palette Material 3, typographie et thème
+        │   └── components/
+        │       ├── detail/              # Sections de la fiche détaillée d'un jeu
+        │       ├── exporting/           # Sections Export CSV, PDF Assurance et Sauvegarde ZIP
+        │       ├── form/                # Sections modulaires du formulaire GameFormDialog
+        │       ├── hardware/            # Cartes, fiche détail et formulaire Matériel
+        │       ├── importing/           # Assistant d'import multi-formats et aperçu de restauration ZIP
+        │       ├── qr/                  # Scanner code-barres CameraX/ML Kit et flux Photo IA
+        │       └── *.kt                 # Cartes, éditeur de jaquette, filtres, graphique patrimonial, feuilles modales
+        ├── util/
+        │   ├── pdf/                     # Moteur modulaire de rendu PDF A4 (PdfPaints, PdfPageLayoutHelper, PdfGamesTableRenderer, PdfHardwareTableRenderer)
+        │   └── *.kt                     # Analytique, formatage monétaire, lookup code-barres, liens marketplaces, CSV/multi-formats, PDF, ZIP, raccourcis
+        └── worker/                      # Planification mensuelle des cotes (MonthlyPriceUpdateScheduler, MonthlyPriceUpdateWorker)
+```
 
-## Configuration et exécution
+---
+
+## Configuration, exécution et CI/CD GitHub Actions
 
 ### Prérequis
 
-- **Android SDK :** `compileSdk 36`, `minSdk 24`, `targetSdk 36`.
-- **JDK :** JDK 17+ (JDK 21 recommandé, utilisé par le pipeline CI).
-- **Firebase :** projet configuré avec `app/google-services.json`, Authentification Google activée et base Firestore provisionnée.
-- **API IA :** clé `GEMINI_API_KEY` renseignée dans `.env` (voir `.env.example`) pour l'identification photo avancée.
+- **Android SDK** : `compileSdk 36`, `minSdk 24` (Android 7.0+), `targetSdk 36`.
+- **JDK** : **JDK 17+** (**JDK 21 recommandé**, utilisé par la CI).
+- **Firebase** : placez votre fichier `app/google-services.json` correspondant à l'`applicationId` du projet (`com.aistudio.gamedex.vzqpw`) avec un client OAuth Web (`client_type: 3`) configuré pour Google Sign-In, et déployez les règles `firestore.rules` sur votre projet Firestore.
+- **Clé API Gemini (optionnelle selon votre configuration locale)** : renseignez `GEMINI_API_KEY` dans un fichier `.env` à la racine du dépôt (voir `.env.example`), injecté via le plugin Secrets Gradle.
 
-### Commandes utiles
+### Commandes Gradle locales
 
 ```bash
-# Compiler l'application (APK debug)
+# Compiler l'APK de débogage
 ./gradlew assembleDebug
 
-# Lancer la suite de tests unitaires
+# Exécuter les tests unitaires locaux (JVM / Robolectric)
 ./gradlew :app:testDebugUnitTest
 
-# Exécuter l'analyse statique Android Lint
+# Lancer l'analyse Android Lint
 ./gradlew lintDebug
 ```
 
-## Télécharger l'APK directement depuis GitHub
+### Téléchargement direct de l'APK
 
-Un workflow GitHub Actions (`.github/workflows/build-apk.yml`) compile automatiquement l'application, exécute les tests unitaires et publie le fichier `GameDex.apk` dans les **GitHub Releases** à chaque push sur `main`/`master`, à chaque tag `v*`, ou sur déclenchement manuel.
+Chaque exécution sur `main` / `master` ou sur un tag `v*` du workflow `.github/workflows/build-apk.yml` publie automatiquement la dernière version compilée sur GitHub Releases :
 
-### Lien de téléchargement direct
+- **Lien direct de téléchargement** : [https://github.com/Tycoz/GameDex/releases/latest/download/GameDex.apk](https://github.com/Tycoz/GameDex/releases/latest/download/GameDex.apk)
 
-1. **Téléchargement direct du dernier APK :** [https://github.com/Tycoz/GameDex/releases/latest/download/GameDex.apk](https://github.com/Tycoz/GameDex/releases/latest/download/GameDex.apk)
-2. **Via l'interface GitHub :** ouvrez l'onglet **Releases** à droite du dépôt et cliquez directement sur `GameDex.apk` (aucune archive `.zip` à décompresser).
-3. **Déclenchement manuel :** dans l'onglet **Actions → Build & Release APK → Run workflow**.
+### Secrets GitHub (optionnels)
 
-> **Installation sur Android :** ouvrez le fichier `GameDex.apk` téléchargé sur votre smartphone et autorisez l'installation depuis des sources inconnues si Android le demande (Android 7.0 / API 24 minimum).
+Le workflow `.github/workflows/build-apk.yml` génère automatiquement un `debug.keystore` temporaire via `keytool` lorsqu'aucun keystore de débogage n'est présent dans le dépôt, ce qui permet de compiler un APK debug sans configuration préalable. Pour activer Firebase/Google Sign-In ou la signature d'un APK de release en CI, configurez les secrets suivants dans **Settings → Secrets and variables → Actions** :
 
-### Secrets GitHub optionnels
-
-Le workflow génère `GameDex.apk` sans configuration bloquante : si le fichier `debug.keystore` (ou `debug.keystore.base64`) n'est pas présent dans le dépôt, le pipeline génère automatiquement une clé de débogage temporaire à la volée via `keytool -genkeypair`.
-
-Pour activer l'ensemble des fonctionnalités cloud et IA dans l'APK compilé sur GitHub, ajoutez les secrets suivants dans **Settings → Secrets and variables → Actions** :
-
-| Secret | Rôle |
+| Secret | Description |
 | :--- | :--- |
-| `GOOGLE_SERVICES_JSON_BASE64` | **Recommandé pour Google Sign-In & Firebase.** Contenu encodé en Base64 de `app/google-services.json` (doit correspondre au package `com.aistudio.gamedex.vzqpw` et inclure le client OAuth Web `client_type: 3`). |
-| `GEMINI_API_KEY` | Clé API injectée automatiquement dans `.env` lors du build CI pour l'identification photo. |
-| `RELEASE_KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_PASSWORD` | Si ces trois secrets sont définis, le workflow génère et publie en complément un APK signé en mode release (`GameDex-release.apk`). |
+| `GOOGLE_SERVICES_JSON_BASE64` | Contenu de `app/google-services.json` encodé en Base64 (validé automatiquement par le workflow pour le package et le client OAuth Web) |
+| `GEMINI_API_KEY` | Clé API écrite dans `.env` lors de la compilation CI si le fichier est absent |
+| `RELEASE_KEYSTORE_BASE64` | Keystore de signature release (`.jks` / `.keystore`) encodé en Base64 pour produire `GameDex-release.apk` |
+| `STORE_PASSWORD` | Mot de passe du keystore de release |
+| `KEY_PASSWORD` | Mot de passe de la clé privée du keystore de release |
 
-Commandes d'encodage en Base64 pour `app/google-services.json` :
+#### Commandes d'encodage Base64
 
-```bash
-# Linux
-base64 -w 0 app/google-services.json
+- **Linux** :
+  ```bash
+  base64 -w 0 app/google-services.json
+  ```
+- **macOS** :
+  ```bash
+  base64 -i app/google-services.json | tr -d '\n'
+  ```
+- **Windows (PowerShell)** :
+  ```powershell
+  [Convert]::ToBase64String([IO.File]::ReadAllBytes("app/google-services.json"))
+  ```
 
-# macOS
-base64 -i app/google-services.json | tr -d '\n'
-
-# Windows (PowerShell)
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("app\google-services.json"))
-```
+---
 
 ## Licence
 
-Ce projet est développé à des fins personnelles. Toute réutilisation ou redistribution est soumise à l'autorisation préalable de son auteur.
+Ce projet est distribué sous licence personnelle / privée par son auteur, sauf mention contraire ajoutée dans le dépôt.

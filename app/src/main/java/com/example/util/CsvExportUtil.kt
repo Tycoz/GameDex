@@ -35,8 +35,18 @@ object CsvExportUtil {
         "Code-barres",
         "Statut Collection",
         "Notes & Remarques",
-        "URL Pochette"
+        "URL Pochette",
+        "Statut progression",
+        "Prêté à",
+        "Date prêt",
+        "Statut vente",
+        "Prix de vente",
+        "Type édition",
+        "Provenance",
+        "Emplacement"
     )
+
+    const val ARCHIVE_COVER_HEADER = "Fichier jaquette"
 
     /**
      * Generates a CSV formatted string with UTF-8 BOM (\uFEFF) so Excel, Google Sheets,
@@ -45,23 +55,55 @@ object CsvExportUtil {
     fun generateCsv(
         games: List<GameItem>,
         delimiter: Char = ','
+    ): String = generateCsvInternal(games, delimiter, archiveCoverPaths = null)
+
+    /**
+     * Generates a CSV formatted string reusing all standard GameDex columns plus an extra
+     * `Fichier jaquette` column referencing each cover's relative path inside a ZIP archive.
+     */
+    fun generateCsvWithArchiveCovers(
+        games: List<GameItem>,
+        delimiter: Char = ',',
+        archiveCoverPaths: Map<Int, String>
+    ): String = generateCsvInternal(games, delimiter, archiveCoverPaths = archiveCoverPaths)
+
+    private fun generateCsvInternal(
+        games: List<GameItem>,
+        delimiter: Char,
+        archiveCoverPaths: Map<Int, String>?
     ): String {
         val sb = StringBuilder()
         // UTF-8 BOM
         sb.append('\uFEFF')
 
+        val effectiveHeaders = if (archiveCoverPaths != null) {
+            HEADERS + ARCHIVE_COVER_HEADER
+        } else {
+            HEADERS
+        }
+
         // Header line
-        sb.append(HEADERS.joinToString(separator = delimiter.toString()) { escapeCell(it, delimiter) })
+        sb.append(effectiveHeaders.joinToString(separator = delimiter.toString()) { escapeCell(it, delimiter) })
         sb.append("\r\n")
 
         // Rows
-        for (game in games) {
+        games.forEachIndexed { index, game ->
             val collectionStatus = if (game.isWishlist) "Wishlist" else "Possédé"
             val purchasePriceStr = if (game.purchasePrice > 0) String.format(Locale.US, "%.2f", game.purchasePrice) else "0.00"
             val estimatedValueStr = if (game.estimatedValue > 0) String.format(Locale.US, "%.2f", game.estimatedValue) else "0.00"
             val ratingStr = if (game.rating > 0) "${game.rating}/5" else "Non noté"
+            val playStatusStr = if (game.isWishlist) "" else game.resolvedPlayStatus.label
+            val loanedToStr = if (game.isLoaned) game.loanedTo else ""
+            val loanedDateStr = if (game.isLoaned) game.loanedDate else ""
+            val saleStatusStr = if (game.isWishlist) "" else game.resolvedSaleStatus.label
+            val soldPriceStr = if (game.isSold && game.soldPrice != null) {
+                String.format(Locale.US, "%.2f", game.soldPrice)
+            } else {
+                ""
+            }
+            val editionTypeStr = game.resolvedEditionType.label
 
-            val row = listOf(
+            val baseRow = listOf(
                 game.title,
                 game.platform,
                 game.genre,
@@ -81,8 +123,22 @@ object CsvExportUtil {
                 game.barcode,
                 collectionStatus,
                 game.notes,
-                game.coverUrl
+                game.coverUrl,
+                playStatusStr,
+                loanedToStr,
+                loanedDateStr,
+                saleStatusStr,
+                soldPriceStr,
+                editionTypeStr,
+                game.provenance,
+                game.storageLocation
             )
+
+            val row = if (archiveCoverPaths != null) {
+                baseRow + archiveCoverPaths[index].orEmpty()
+            } else {
+                baseRow
+            }
 
             sb.append(row.joinToString(separator = delimiter.toString()) { escapeCell(it, delimiter) })
             sb.append("\r\n")
@@ -91,7 +147,7 @@ object CsvExportUtil {
         return sb.toString()
     }
 
-    private fun escapeCell(value: String, delimiter: Char): String {
+    internal fun escapeCell(value: String, delimiter: Char): String {
         val needsQuotes = value.contains(delimiter) ||
                 value.contains('"') ||
                 value.contains('\n') ||

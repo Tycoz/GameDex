@@ -3,7 +3,10 @@ package com.example.util
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import com.example.data.model.EditionType
 import com.example.data.model.GameItem
+import com.example.data.model.PlayStatus
+import com.example.data.model.SaleStatus
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.text.Normalizer
@@ -15,7 +18,8 @@ data class CsvParseResult(
     val skippedRows: Int,
     val detectedDelimiter: Char,
     val fileName: String = "",
-    val errorMessages: List<String> = emptyList()
+    val errorMessages: List<String> = emptyList(),
+    val archiveCoverPaths: List<String> = emptyList()
 )
 
 object CsvImportUtil {
@@ -116,6 +120,7 @@ object CsvImportUtil {
         }
 
         val games = mutableListOf<GameItem>()
+        val archiveCoverPaths = mutableListOf<String>()
         var skipped = 0
         val errors = mutableListOf<String>()
 
@@ -160,6 +165,40 @@ object CsvImportUtil {
             val notes = headerMap[FieldType.NOTES]?.let { row.getOrNull(it)?.trim() } ?: ""
             val coverUrl = headerMap[FieldType.COVER_URL]?.let { row.getOrNull(it)?.trim() } ?: ""
 
+            val rawPlayStatus = headerMap[FieldType.PLAY_STATUS]?.let { row.getOrNull(it)?.trim() } ?: ""
+            val parsedPlayStatus = when {
+                isWishlist -> PlayStatus.NONE
+                rawPlayStatus.isNotBlank() -> PlayStatus.fromString(rawPlayStatus)
+                else -> PlayStatus.fromLegacyStatus(status)
+            }
+            val rawSaleStatus = headerMap[FieldType.SALE_STATUS]?.let { row.getOrNull(it)?.trim() } ?: ""
+            val parsedSaleStatus = if (isWishlist) SaleStatus.KEEP else SaleStatus.fromString(rawSaleStatus)
+            val rawSoldPrice = headerMap[FieldType.SOLD_PRICE]?.let { row.getOrNull(it)?.trim() } ?: ""
+            val parsedSoldPrice = if (parsedSaleStatus == SaleStatus.SOLD) {
+                parseNullablePrice(rawSoldPrice)
+            } else {
+                null
+            }
+            val soldDate = if (parsedSaleStatus == SaleStatus.SOLD) {
+                headerMap[FieldType.SOLD_DATE]?.let { row.getOrNull(it)?.trim() } ?: ""
+            } else {
+                ""
+            }
+            val loanedTo = if (isWishlist || parsedSaleStatus == SaleStatus.SOLD) {
+                ""
+            } else {
+                headerMap[FieldType.LOANED_TO]?.let { row.getOrNull(it)?.trim() } ?: ""
+            }
+            val loanedDate = if (loanedTo.isBlank()) {
+                ""
+            } else {
+                headerMap[FieldType.LOANED_DATE]?.let { row.getOrNull(it)?.trim() } ?: ""
+            }
+            val rawEditionType = headerMap[FieldType.EDITION_TYPE]?.let { row.getOrNull(it)?.trim() } ?: ""
+            val parsedEditionType = EditionType.fromString(rawEditionType)
+            val provenance = headerMap[FieldType.PROVENANCE]?.let { row.getOrNull(it)?.trim() } ?: ""
+            val storageLocation = headerMap[FieldType.STORAGE_LOCATION]?.let { row.getOrNull(it)?.trim() } ?: ""
+
             // If estimated value was omitted, fallback to purchase price if available
             val finalEstimatedValue = if (estimatedValue <= 0.0 && purchasePrice > 0.0) purchasePrice else estimatedValue
 
@@ -183,9 +222,20 @@ object CsvImportUtil {
                 barcode = barcode,
                 isWishlist = isWishlist,
                 notes = notes,
-                coverUrl = coverUrl
+                coverUrl = coverUrl,
+                playStatus = parsedPlayStatus.name,
+                loanedTo = loanedTo,
+                loanedDate = loanedDate,
+                saleStatus = parsedSaleStatus.name,
+                soldPrice = parsedSoldPrice,
+                soldDate = soldDate,
+                editionType = parsedEditionType.name,
+                provenance = provenance,
+                storageLocation = storageLocation
             )
+            val archiveCoverPath = headerMap[FieldType.ARCHIVE_COVER_FILE]?.let { row.getOrNull(it)?.trim() } ?: ""
             games.add(game)
+            archiveCoverPaths.add(archiveCoverPath)
         }
 
         return CsvParseResult(
@@ -194,7 +244,8 @@ object CsvImportUtil {
             skippedRows = skipped,
             detectedDelimiter = detectedDelimiter,
             fileName = fileName,
-            errorMessages = errors
+            errorMessages = errors,
+            archiveCoverPaths = archiveCoverPaths
         )
     }
 
@@ -307,7 +358,9 @@ object CsvImportUtil {
         TITLE, PLATFORM, GENRE, RELEASE_YEAR, PUBLISHER, FORMAT, REGION,
         COMPLETENESS, BOX_CONDITION, MANUAL_CONDITION, MEDIA_CONDITION,
         STATUS, RATING, PURCHASE_PRICE, ESTIMATED_VALUE, PURCHASE_DATE,
-        BARCODE, IS_WISHLIST, NOTES, COVER_URL
+        BARCODE, IS_WISHLIST, NOTES, COVER_URL,
+        PLAY_STATUS, LOANED_TO, LOANED_DATE, SALE_STATUS, SOLD_PRICE, SOLD_DATE,
+        EDITION_TYPE, PROVENANCE, STORAGE_LOCATION, ARCHIVE_COVER_FILE
     }
 
     private fun normalize(str: String): String {
@@ -366,6 +419,33 @@ object CsvImportUtil {
                 norm.matches(GENERAL_CONDITION_HEADER_REGEX) -> {
                     if (!map.containsKey(FieldType.BOX_CONDITION)) map[FieldType.BOX_CONDITION] = index
                 }
+                norm.contains("statut progression") || norm.contains("play status") || norm == "backlog" -> {
+                    if (!map.containsKey(FieldType.PLAY_STATUS)) map[FieldType.PLAY_STATUS] = index
+                }
+                norm.contains("prete a") || norm.contains("loaned to") || norm == "emprunteur" -> {
+                    if (!map.containsKey(FieldType.LOANED_TO)) map[FieldType.LOANED_TO] = index
+                }
+                norm.contains("date pret") || norm.contains("date du pret") || norm.contains("loaned date") || norm.contains("loan date") -> {
+                    if (!map.containsKey(FieldType.LOANED_DATE)) map[FieldType.LOANED_DATE] = index
+                }
+                norm.contains("statut vente") || norm.contains("sale status") || norm.contains("statut revente") -> {
+                    if (!map.containsKey(FieldType.SALE_STATUS)) map[FieldType.SALE_STATUS] = index
+                }
+                norm.contains("prix de vente") || norm.contains("prix vente") || norm.contains("sold price") || norm.contains("sale price") -> {
+                    if (!map.containsKey(FieldType.SOLD_PRICE)) map[FieldType.SOLD_PRICE] = index
+                }
+                norm.contains("date vente") || norm.contains("date de vente") || norm.contains("sold date") || norm.contains("sale date") -> {
+                    if (!map.containsKey(FieldType.SOLD_DATE)) map[FieldType.SOLD_DATE] = index
+                }
+                norm.contains("type edition") || norm.contains("type d edition") || norm.contains("edition type") || norm == "edition" -> {
+                    if (!map.containsKey(FieldType.EDITION_TYPE)) map[FieldType.EDITION_TYPE] = index
+                }
+                norm.contains("provenance") || norm.contains("source achat") || norm == "origine" -> {
+                    if (!map.containsKey(FieldType.PROVENANCE)) map[FieldType.PROVENANCE] = index
+                }
+                norm.contains("emplacement") || norm.contains("rangement") || norm.contains("storage location") || norm == "location" -> {
+                    if (!map.containsKey(FieldType.STORAGE_LOCATION)) map[FieldType.STORAGE_LOCATION] = index
+                }
                 norm.matches(STATUS_HEADER_REGEX) -> {
                     if (!map.containsKey(FieldType.STATUS)) map[FieldType.STATUS] = index
                 }
@@ -380,7 +460,9 @@ object CsvImportUtil {
                 }
                 norm.matches(PRICE_HEADER_REGEX) ||
                         norm.contains("prix d achat") || norm.contains("prix achat") || norm.contains("purchase price") ||
-                        ((norm.contains("prix") || norm.contains("price")) && !norm.contains("estime") && !norm.contains("estimate")) -> {
+                        ((norm.contains("prix") || norm.contains("price")) &&
+                            !norm.contains("estime") && !norm.contains("estimate") &&
+                            !norm.contains("vente") && !norm.contains("sold")) -> {
                     if (!map.containsKey(FieldType.PURCHASE_PRICE)) map[FieldType.PURCHASE_PRICE] = index
                 }
                 norm.contains("valeur estimee") || norm.contains("valeur") || norm.contains("estimated value") ||
@@ -393,8 +475,11 @@ object CsvImportUtil {
                 norm.contains("code barre") || norm.contains("barcode") || norm.contains("ean") || norm.contains("upc") -> {
                     if (!map.containsKey(FieldType.BARCODE)) map[FieldType.BARCODE] = index
                 }
-                norm.contains("wishlist") || norm.contains("statut collection") || norm.contains("type") -> {
+                norm.contains("wishlist") || norm.contains("statut collection") || (norm.contains("type") && !norm.contains("edition")) -> {
                     if (!map.containsKey(FieldType.IS_WISHLIST)) map[FieldType.IS_WISHLIST] = index
+                }
+                norm.contains("fichier jaquette") || norm == "cover file" || norm == "archive cover" || norm.contains("fichier photo") -> {
+                    if (!map.containsKey(FieldType.ARCHIVE_COVER_FILE)) map[FieldType.ARCHIVE_COVER_FILE] = index
                 }
                 norm.contains("pochette") || norm.contains("cover") || norm.contains("image") || norm.contains("url") -> {
                     if (!map.containsKey(FieldType.COVER_URL)) map[FieldType.COVER_URL] = index
@@ -418,14 +503,18 @@ object CsvImportUtil {
     }
 
     private fun parsePrice(str: String): Double {
-        if (str.isBlank()) return 0.0
+        return parseNullablePrice(str) ?: 0.0
+    }
+
+    private fun parseNullablePrice(str: String): Double? {
+        if (str.isBlank()) return null
         val clean = str.replace("€", "").replace("$", "").replace("£", "")
             .replace("\u00A0", "")
             .replace("\u202F", "")
             .replace(WHITESPACE_REGEX, "")
             .replace(",", ".")
             .trim()
-        return clean.toDoubleOrNull() ?: 0.0
+        return clean.toDoubleOrNull()?.coerceAtLeast(0.0)
     }
 
     private fun parseIsWishlist(str: String): Boolean {

@@ -58,6 +58,81 @@ object GameCoverStorage {
     }
 
     /**
+     * Saves raw image bytes directly into private internal storage (`filesDir/game_covers/`)
+     * without re-decoding or re-compressing the image. Used for lossless ZIP backup restoration.
+     */
+    fun saveCoverBytes(
+        context: Context,
+        bytes: ByteArray,
+        title: String = "",
+        extension: String = "jpg"
+    ): String {
+        if (bytes.isEmpty()) return ""
+        return try {
+            val coversDir = File(context.filesDir, COVERS_DIR).canonicalFile
+            if (!coversDir.exists()) {
+                coversDir.mkdirs()
+            }
+
+            val sanitizedTitle = title.trim()
+                .lowercase()
+                .replace(SANITIZE_TITLE_REGEX, "_")
+                .take(16)
+                .ifBlank { "game" }
+
+            val safeExt = extension.lowercase()
+                .filter { it.isLetterOrDigit() }
+                .takeIf { it in setOf("jpg", "jpeg", "png", "webp") }
+                ?: "jpg"
+
+            val fileName = "cover_${sanitizedTitle}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.$safeExt"
+            val targetFile = File(coversDir, fileName).canonicalFile
+            if (!targetFile.canonicalPath.startsWith(coversDir.canonicalPath + File.separator)) {
+                return ""
+            }
+
+            FileOutputStream(targetFile).use { out ->
+                out.write(bytes)
+            }
+
+            "file://${targetFile.absolutePath}"
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to save raw cover bytes", e)
+            ""
+        }
+    }
+
+    /**
+     * Returns true if the cover URL points to an existing local file inside app storage,
+     * a content URI, or a valid remote http(s) URL. Returns false if blank or if a local file is missing/broken.
+     */
+    fun isCoverAccessible(context: Context, coverUrl: String): Boolean {
+        val trimmed = coverUrl.trim()
+        if (trimmed.isEmpty()) return false
+        return when {
+            trimmed.startsWith("file://") -> {
+                runCatching {
+                    val file = File(trimmed.removePrefix("file://")).canonicalFile
+                    isInsideAppStorage(context, file) && file.isFile && file.length() > 0L
+                }.getOrDefault(false)
+            }
+            trimmed.startsWith("http://", ignoreCase = true) ||
+                trimmed.startsWith("https://", ignoreCase = true) -> true
+            trimmed.startsWith("content://") -> {
+                runCatching {
+                    context.contentResolver.openInputStream(trimmed.toUri())?.use { true } ?: false
+                }.getOrDefault(false)
+            }
+            else -> {
+                runCatching {
+                    val file = File(trimmed).canonicalFile
+                    isInsideAppStorage(context, file) && file.isFile && file.length() > 0L
+                }.getOrDefault(false)
+            }
+        }
+    }
+
+    /**
      * Deletes a local cover file inside the app's game_covers directory if no longer needed.
      */
     fun deleteCoverFile(coverUrl: String): Boolean {

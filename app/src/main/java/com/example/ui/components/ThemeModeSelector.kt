@@ -1,6 +1,8 @@
 package com.example.ui.components
 
+import android.os.Build
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,8 +16,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -23,10 +27,13 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -76,11 +83,11 @@ fun ThemeModeSegmentedSelector(
                 onClick = { onSelectThemeMode(mode) },
                 shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
                 colors = SegmentedButtonDefaults.colors(
-                    activeContainerColor = BrandPrimary,
-                    activeContentColor = Color.White,
+                    activeContainerColor = MaterialTheme.colorScheme.primary,
+                    activeContentColor = MaterialTheme.colorScheme.onPrimary,
                     inactiveContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                     inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    activeBorderColor = BrandPrimary,
+                    activeBorderColor = MaterialTheme.colorScheme.primary,
                     inactiveBorderColor = MaterialTheme.colorScheme.outline
                 ),
                 icon = {
@@ -107,13 +114,18 @@ fun ThemeModeSegmentedSelector(
 }
 
 /**
- * Compact 3-option appearance selector designed for dropdown menus.
+ * Compact 3-option appearance selector + AMOLED & Material You toggles designed for the profile menu.
  */
 @Composable
 fun ThemeModeMenuSelector(
     themeMode: AppThemeMode,
     onSelectThemeMode: (AppThemeMode) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    useAmoledBlack: Boolean = false,
+    onUseAmoledBlackChange: (Boolean) -> Unit = {},
+    useDynamicColors: Boolean = false,
+    onUseDynamicColorsChange: (Boolean) -> Unit = {},
+    isDynamicColorSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 ) {
     Column(
         modifier = modifier
@@ -134,12 +146,12 @@ fun ThemeModeMenuSelector(
             AppThemeMode.entries.forEach { mode ->
                 val selected = themeMode == mode
                 val containerColor = if (selected) {
-                    BrandPrimary
+                    MaterialTheme.colorScheme.primary
                 } else {
                     MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
                 }
                 val contentColor = if (selected) {
-                    Color.White
+                    MaterialTheme.colorScheme.onPrimary
                 } else {
                     MaterialTheme.colorScheme.onSurface
                 }
@@ -177,6 +189,87 @@ fun ThemeModeMenuSelector(
                 }
             }
         }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        ThemePreferenceToggleRow(
+            icon = Icons.Default.Contrast,
+            title = "Noir pur (AMOLED)",
+            subtitle = "Fond noir OLED en mode sombre",
+            checked = useAmoledBlack,
+            onCheckedChange = onUseAmoledBlackChange,
+            testTag = "menu_toggle_amoled_black"
+        )
+
+        if (isDynamicColorSupported) {
+            ThemePreferenceToggleRow(
+                icon = Icons.Default.Palette,
+                title = "Couleurs dynamiques",
+                subtitle = "Material You (fond d'écran)",
+                checked = useDynamicColors,
+                onCheckedChange = onUseDynamicColorsChange,
+                testTag = "menu_toggle_dynamic_colors"
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThemePreferenceToggleRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(role = Role.Switch) { onCheckedChange(!checked) }
+            .padding(horizontal = 4.dp, vertical = 4.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Column {
+                Text(
+                    text = title,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
+                )
+                Text(
+                    text = subtitle,
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                checkedTrackColor = MaterialTheme.colorScheme.primary
+            )
+        )
     }
 }
 

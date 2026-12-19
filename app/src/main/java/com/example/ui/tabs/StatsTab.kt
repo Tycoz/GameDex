@@ -17,9 +17,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.rounded.Euro
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SportsEsports
@@ -40,30 +39,37 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.CollectionValuationSnapshot
 import com.example.data.model.GameItem
+import com.example.data.model.HardwareItem
 import com.example.data.pricecharting.PriceChartingPreferenceManager
-import com.example.data.theme.AppThemeMode
-import com.example.ui.components.ThemeModeSegmentedSelector
+import com.example.ui.components.BacklogProgressCard
+import com.example.ui.components.HardwareWealthCard
+import com.example.ui.components.SalesRealizedGainCard
+import com.example.ui.components.ValuationHistoryChart
 import com.example.ui.components.getCompletenessColor
 import com.example.ui.components.getPlatformColor
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.BrandPrimary
 import com.example.ui.theme.EmeraldMint
+import com.example.util.CollectionAnalyticsUtil
+import com.example.util.CurrencyFormatUtil
+import com.example.util.HardwareAnalyticsUtil
 import java.util.Locale
 
 @Composable
 fun StatsTab(
     allGames: List<GameItem>,
+    allHardware: List<HardwareItem> = emptyList(),
+    valuationSnapshots: List<CollectionValuationSnapshot> = emptyList(),
     isPriceUpdating: Boolean = false,
     onRefreshPrices: () -> Unit = {},
-    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
-    onThemeModeChange: (AppThemeMode) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -77,14 +83,19 @@ fun StatsTab(
         PriceChartingPreferenceManager.getLastUpdateValueDifference(context)
     }
 
-    val collectionGames = remember(allGames) { allGames.filter { !it.isWishlist } }
-    val wishlistGames = remember(allGames) { allGames.filter { it.isWishlist } }
+    val statsSummary = remember(allGames) { CollectionAnalyticsUtil.computeStatsSummary(allGames) }
+    val hardwareStats = remember(allHardware) { HardwareAnalyticsUtil.computeHardwareStats(allHardware) }
+    val combinedWealth = remember(allGames, allHardware) {
+        HardwareAnalyticsUtil.computeCombinedWealth(allGames, allHardware)
+    }
+    val collectionGames = statsSummary.activeCollectionGames
+    val wishlistGames = statsSummary.wishlistGames
 
-    val totalEstValue = remember(collectionGames) { collectionGames.sumOf { it.estimatedValue } }
-    val totalInvested = remember(collectionGames) { collectionGames.sumOf { it.purchasePrice } }
-    val netGain = totalEstValue - totalInvested
-    val gainPercent = if (totalInvested > 0) ((netGain / totalInvested) * 100) else 0.0
-    val wishVal = remember(wishlistGames) { wishlistGames.sumOf { it.estimatedValue } }
+    val totalEstValue = statsSummary.totalEstimatedValue
+    val totalInvested = statsSummary.totalInvested
+    val netGain = statsSummary.theoreticalNetGain
+    val gainPercent = statsSummary.theoreticalGainPercent
+    val wishVal = statsSummary.wishlistEstimatedBudget
 
     val platformCounts = remember(collectionGames) {
         collectionGames
@@ -138,7 +149,7 @@ fun StatsTab(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.AttachMoney,
+                                    imageVector = Icons.Rounded.Euro,
                                     contentDescription = null,
                                     tint = EmeraldMint,
                                     modifier = Modifier.size(20.dp)
@@ -169,7 +180,7 @@ fun StatsTab(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     Text(
-                        text = String.format(Locale.FRANCE, "%.2f €", totalEstValue),
+                        text = CurrencyFormatUtil.formatEuro(totalEstValue),
                         fontSize = 32.sp,
                         fontWeight = FontWeight.Black,
                         color = EmeraldMint
@@ -183,13 +194,13 @@ fun StatsTab(
                     ) {
                         Column {
                             Text("Total Investi", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(String.format(Locale.FRANCE, "%.2f €", totalInvested), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text(CurrencyFormatUtil.formatEuro(totalInvested), fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         }
 
                         Column {
                             Text("Plus-value estimée", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
-                                text = String.format(Locale.FRANCE, if (netGain >= 0) "+%.2f €" else "%.2f €", netGain),
+                                text = CurrencyFormatUtil.formatSignedEuro(netGain),
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (netGain >= 0) EmeraldMint else MaterialTheme.colorScheme.error
@@ -208,6 +219,28 @@ fun StatsTab(
                     }
                 }
             }
+        }
+
+        // Section: Hardware Patrimony & Combined Wealth (shown when >= 1 hardware item exists)
+        if (hardwareStats.hasHardware) {
+            item(key = "hardware_wealth") {
+                HardwareWealthCard(
+                    hardwareStats = hardwareStats,
+                    combinedWealth = combinedWealth
+                )
+            }
+        }
+
+        // Section: Sales & Realized Net Gain (shown when >= 1 game is sold or listed for sale/trade)
+        if (statsSummary.hasSalesOrTradeActivity) {
+            item(key = "sales_realized") {
+                SalesRealizedGainCard(summary = statsSummary)
+            }
+        }
+
+        // Section: Valuation Evolution Over Time (Native Compose Canvas)
+        item(key = "valuation_history") {
+            ValuationHistoryChart(snapshots = valuationSnapshots)
         }
 
         // Section: PriceCharting Monthly Valuation Update
@@ -252,7 +285,7 @@ fun StatsTab(
                                     fontSize = 15.sp
                                 )
                                 Text(
-                                    text = "Source : https://www.pricecharting.com/",
+                                    text = "Source : PriceCharting.com",
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -294,7 +327,7 @@ fun StatsTab(
                     }
 
                     if (lastCount > 0) {
-                        val diffFormatted = String.format(Locale.FRANCE, if (lastDiff >= 0) "+%.2f €" else "%.2f €", lastDiff)
+                        val diffFormatted = CurrencyFormatUtil.formatSignedEuro(lastDiff)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "$lastCount jeu(x) mis à jour lors de la dernière passe ($diffFormatted)",
@@ -358,7 +391,12 @@ fun StatsTab(
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Text("${collectionGames.size}", fontSize = 24.sp, fontWeight = FontWeight.Black, color = BrandPrimary)
-                        Text("jeux possédés", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val loanedHint = if (statsSummary.loanedGamesCount > 0) {
+                            "jeux possédés • ${statsSummary.loanedGamesCount} prêté${if (statsSummary.loanedGamesCount > 1) "s" else ""}"
+                        } else {
+                            "jeux possédés"
+                        }
+                        Text(loanedHint, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
 
@@ -375,7 +413,7 @@ fun StatsTab(
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Text("${wishlistGames.size}", fontSize = 24.sp, fontWeight = FontWeight.Black, color = AmberGold)
-                        Text(String.format(Locale.FRANCE, "budget: %.0f €", wishVal), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("budget : ${CurrencyFormatUtil.formatEuroWhole(wishVal)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -483,6 +521,11 @@ fun StatsTab(
             }
         }
 
+        // Section: Backlog Breakdown
+        item(key = "backlog") {
+            BacklogProgressCard(summary = statsSummary)
+        }
+
         // Section: Top 5 Most Valuable Games
         item(key = "top_valuable") {
             Card(
@@ -511,106 +554,52 @@ fun StatsTab(
                                     .fillMaxWidth()
                                     .padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically
+                                Surface(
+                                    color = if (index == 0) AmberGold.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant,
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier.size(24.dp)
                                 ) {
-                                    Surface(
-                                        color = if (index == 0) AmberGold.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant,
-                                        shape = RoundedCornerShape(6.dp),
-                                        modifier = Modifier.size(24.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = "${index + 1}",
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Black,
-                                                color = if (index == 0) AmberGold else MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-
-                                    Spacer(modifier = Modifier.width(10.dp))
-
-                                    Column {
+                                    Box(contentAlignment = Alignment.Center) {
                                         Text(
-                                            text = game.title,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.sp,
-                                            maxLines = 1
-                                        )
-                                        Text(
-                                            text = "${game.platform} • ${game.completeness}",
+                                            text = "${index + 1}",
                                             fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            fontWeight = FontWeight.Black,
+                                            color = if (index == 0) AmberGold else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
 
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = game.title,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${game.platform} • ${game.completeness}",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
                                 Text(
-                                    text = String.format(Locale.FRANCE, "%.2f €", game.estimatedValue),
+                                    text = CurrencyFormatUtil.formatEuro(game.estimatedValue),
                                     fontWeight = FontWeight.Black,
                                     fontSize = 14.sp,
-                                    color = EmeraldMint
+                                    color = EmeraldMint,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
                     }
-                }
-            }
-        }
-
-        // Section: Interface Appearance (Light / Dark / System)
-        item(key = "appearance") {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("stats_appearance_card"),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(BrandPrimary.copy(alpha = 0.15f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Palette,
-                                contentDescription = null,
-                                tint = BrandPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = "Apparence de l'interface",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Choisissez entre mode clair, mode sombre ou thème système",
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    ThemeModeSegmentedSelector(
-                        themeMode = themeMode,
-                        onSelectThemeMode = onThemeModeChange,
-                        tagPrefix = "stats_theme_option"
-                    )
                 }
             }
         }

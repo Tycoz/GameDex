@@ -9,11 +9,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.example.data.model.ConsoleCatalog
 import com.example.data.model.ConsolePlatform
+import com.example.data.model.EditionType
 import com.example.data.model.GameItem
+import com.example.data.model.PlayStatus
 import com.example.data.model.PriceAlert
+import com.example.data.model.SaleStatus
 import com.example.data.model.cleanNotes
 import com.example.data.model.priceAlert
 import com.example.data.model.withPriceAlert
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 @Stable
@@ -55,6 +60,23 @@ internal class GameFormState(
     var notes by mutableStateOf(initialGame?.cleanNotes ?: "")
     var coverUrl by mutableStateOf(initialGame?.coverUrl ?: "")
 
+    // Collector metadata
+    var editionType by mutableStateOf(initialGame?.resolvedEditionType ?: EditionType.STANDARD)
+    var provenance by mutableStateOf(initialGame?.provenance ?: "")
+    var storageLocation by mutableStateOf(initialGame?.storageLocation ?: "")
+
+    // Backlog, Loan & Resale tracking
+    var playStatus by mutableStateOf(initialGame?.resolvedPlayStatus ?: PlayStatus.NONE)
+    var loanedTo by mutableStateOf(initialGame?.loanedTo ?: "")
+    var loanedDate by mutableStateOf(initialGame?.loanedDate ?: "")
+    var saleStatus by mutableStateOf(initialGame?.resolvedSaleStatus ?: SaleStatus.KEEP)
+    var soldPriceText by mutableStateOf(
+        initialGame?.soldPrice?.let {
+            if (it == it.toLong().toDouble()) it.toLong().toString() else String.format(Locale.US, "%.2f", it)
+        } ?: ""
+    )
+    var soldDate by mutableStateOf(initialGame?.soldDate ?: "")
+
     var maxTargetPriceText by mutableStateOf(
         if ((initialAlert?.maxTargetPrice ?: 0.0) > 0.0) initialAlert?.maxTargetPrice.toString() else ""
     )
@@ -62,9 +84,32 @@ internal class GameFormState(
 
     var titleError by mutableStateOf(false)
 
+    val hasPhysicalDetailsFilled: Boolean
+        get() = editionType != EditionType.STANDARD ||
+            provenance.isNotBlank() ||
+            storageLocation.isNotBlank()
+
+    val hasCollectorTrackingFilled: Boolean
+        get() = playStatus != PlayStatus.NONE ||
+            loanedTo.isNotBlank() ||
+            saleStatus != SaleStatus.KEEP
+
     fun onTitleChanged(newTitle: String) {
         title = newTitle
         if (newTitle.isNotBlank()) titleError = false
+    }
+
+    fun setLoanDateToday() {
+        loanedDate = formatTodayFrench()
+    }
+
+    fun markLoanReturned() {
+        loanedTo = ""
+        loanedDate = ""
+    }
+
+    fun setSoldDateToday() {
+        soldDate = formatTodayFrench()
     }
 
     fun applyPopularPlatform(plat: String) {
@@ -149,6 +194,18 @@ internal class GameFormState(
             isEnabled = isWishlist && isPriceAlertEnabled && maxPrice > 0.0
         )
 
+        val effectivePlayStatus = if (isWishlist) PlayStatus.NONE else playStatus
+        val effectiveSaleStatus = if (isWishlist) SaleStatus.KEEP else saleStatus
+        val parsedSoldPrice = if (effectiveSaleStatus == SaleStatus.SOLD) {
+            soldPriceText.trim().replace(',', '.').replace(" ", "").toDoubleOrNull()?.coerceAtLeast(0.0)
+        } else {
+            null
+        }
+        val effectiveSoldDate = if (effectiveSaleStatus == SaleStatus.SOLD) soldDate.trim() else ""
+        val effectiveLoanedTo = if (isWishlist || effectiveSaleStatus == SaleStatus.SOLD) "" else loanedTo.trim()
+        val effectiveLoanedDate = if (effectiveLoanedTo.isBlank()) "" else loanedDate.trim()
+        val syncedLegacyStatus = if (isWishlist) status.trim() else effectivePlayStatus.toLegacyStatusLabel()
+
         return (initialGame ?: GameItem()).copy(
             title = title.trim(),
             platform = platform.trim(),
@@ -167,10 +224,23 @@ internal class GameFormState(
             estimatedValue = value,
             purchaseDate = purchaseDate.trim(),
             rating = rating,
-            status = status.trim(),
+            status = syncedLegacyStatus,
             notes = notes.trim(),
-            coverUrl = coverUrl.trim()
+            coverUrl = coverUrl.trim(),
+            playStatus = effectivePlayStatus.name,
+            loanedTo = effectiveLoanedTo,
+            loanedDate = effectiveLoanedDate,
+            saleStatus = effectiveSaleStatus.name,
+            soldPrice = parsedSoldPrice,
+            soldDate = effectiveSoldDate,
+            editionType = editionType.name,
+            provenance = provenance.trim(),
+            storageLocation = storageLocation.trim()
         ).withPriceAlert(updatedAlert)
+    }
+
+    private fun formatTodayFrench(): String {
+        return SimpleDateFormat("dd/MM/yyyy", Locale.FRANCE).format(Date())
     }
 }
 

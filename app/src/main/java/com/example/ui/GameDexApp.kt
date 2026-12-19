@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -18,6 +19,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.TravelExplore
+import androidx.compose.material.icons.rounded.DevicesOther
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -31,8 +33,10 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -64,14 +68,19 @@ import com.example.ui.components.GameFormDialog
 import com.example.ui.components.GameScraperSheet
 import com.example.ui.components.ImportCollectionSheet
 import com.example.ui.components.QrScanDialog
+import com.example.ui.components.ScanMode
 import com.example.ui.components.ThemeModeMenuSelector
+import com.example.ui.components.hardware.HardwareDetailSheet
+import com.example.ui.components.hardware.HardwareFormDialog
+import com.example.util.AppShortcutAction
 import com.example.worker.MonthlyPriceUpdateScheduler
 import com.example.ui.tabs.CollectionTab
+import com.example.ui.tabs.HardwareTab
 import com.example.ui.tabs.StatsTab
 import com.example.ui.tabs.WishlistTab
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.BrandPrimary
-import com.example.ui.theme.EmeraldMint
+import com.example.ui.theme.HardwareTeal
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 
@@ -79,10 +88,17 @@ import com.google.firebase.auth.auth
 @Composable
 fun GameDexApp(
     viewModel: GameDexViewModel,
+    hardwareViewModel: HardwareViewModel,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
-    onThemeModeChange: (AppThemeMode) -> Unit = {}
+    onThemeModeChange: (AppThemeMode) -> Unit = {},
+    useAmoledBlack: Boolean = false,
+    onUseAmoledBlackChange: (Boolean) -> Unit = {},
+    useDynamicColors: Boolean = false,
+    onUseDynamicColorsChange: (Boolean) -> Unit = {},
+    pendingShortcutAction: AppShortcutAction? = null,
+    onConsumeShortcutAction: () -> Unit = {}
 ) {
     val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
     val collectionState by viewModel.filteredCollection.collectAsStateWithLifecycle()
@@ -90,26 +106,46 @@ fun GameDexApp(
     val collectionConsoleSummary by viewModel.collectionConsoleSummary.collectAsStateWithLifecycle()
     val wishlistConsoleSummary by viewModel.wishlistConsoleSummary.collectAsStateWithLifecycle()
     val allGamesForStats by viewModel.allGamesForStats.collectAsStateWithLifecycle()
+    val valuationSnapshots by viewModel.valuationSnapshots.collectAsStateWithLifecycle()
 
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedPlatform by viewModel.selectedPlatform.collectAsStateWithLifecycle()
     val selectedCompleteness by viewModel.selectedCompleteness.collectAsStateWithLifecycle()
+    val selectedPlayStatus by viewModel.selectedPlayStatus.collectAsStateWithLifecycle()
+    val selectedSpecialFilter by viewModel.selectedSpecialFilter.collectAsStateWithLifecycle()
+    val selectedQualityAuditFilter by viewModel.selectedQualityAuditFilter.collectAsStateWithLifecycle()
+    val qualityAuditCounts by viewModel.qualityAuditCounts.collectAsStateWithLifecycle()
+    val loanedGamesCount by viewModel.loanedGamesCount.collectAsStateWithLifecycle()
+    val forSaleGamesCount by viewModel.forSaleGamesCount.collectAsStateWithLifecycle()
+    val soldGamesCount by viewModel.soldGamesCount.collectAsStateWithLifecycle()
     val sortOrder by viewModel.sortOrder.collectAsStateWithLifecycle()
 
     val selectedGameForDetail by viewModel.selectedGameForDetail.collectAsStateWithLifecycle()
     val gameForEditing by viewModel.gameForEditing.collectAsStateWithLifecycle()
     val isFormOpen by viewModel.isFormDialogOpen.collectAsStateWithLifecycle()
     val messageEvent by viewModel.messageEvent.collectAsStateWithLifecycle()
+    val snackbarEvent by viewModel.snackbarEvent.collectAsStateWithLifecycle()
     val isPriceUpdating by viewModel.isPriceUpdating.collectAsStateWithLifecycle()
     val isSelectionMode by viewModel.isSelectionMode.collectAsStateWithLifecycle()
     val selectedGameIds by viewModel.selectedGameIds.collectAsStateWithLifecycle()
 
+    val hardwareState by hardwareViewModel.filteredHardware.collectAsStateWithLifecycle()
+    val allHardware by hardwareViewModel.allHardware.collectAsStateWithLifecycle()
+    val hardwareSearchQuery by hardwareViewModel.searchQuery.collectAsStateWithLifecycle()
+    val selectedHardwareCategory by hardwareViewModel.selectedCategory.collectAsStateWithLifecycle()
+    val selectedHardwareForDetail by hardwareViewModel.selectedHardwareForDetail.collectAsStateWithLifecycle()
+    val hardwareForEditing by hardwareViewModel.hardwareForEditing.collectAsStateWithLifecycle()
+    val isHardwareFormOpen by hardwareViewModel.isHardwareFormOpen.collectAsStateWithLifecycle()
+    val hardwareMessageEvent by hardwareViewModel.messageEvent.collectAsStateWithLifecycle()
+
     val snackbarHostState = remember { SnackbarHostState() }
     var userMenuExpanded by remember { mutableStateOf(false) }
     var isGlobalQrScanOpen by remember { mutableStateOf(false) }
+    var scannerInitialMode by remember { mutableStateOf(ScanMode.BARCODE_OFFLINE) }
     var isExportSheetOpen by remember { mutableStateOf(false) }
     var isImportSheetOpen by remember { mutableStateOf(false) }
     var isScraperSheetOpen by remember { mutableStateOf(false) }
+    var scraperInitialQuery by remember { mutableStateOf("") }
 
     val context = LocalContext.current
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -124,6 +160,23 @@ fun GameDexApp(
         }
     }
 
+    // Handle consumable Android App Shortcut actions once authenticated
+    LaunchedEffect(pendingShortcutAction) {
+        when (pendingShortcutAction) {
+            AppShortcutAction.SCAN_GAME -> {
+                scannerInitialMode = ScanMode.BARCODE_OFFLINE
+                isGlobalQrScanOpen = true
+                onConsumeShortcutAction()
+            }
+            AppShortcutAction.ADD_WISHLIST -> {
+                viewModel.setTab(2)
+                viewModel.openNewGameForm(GameItem(isWishlist = true))
+                onConsumeShortcutAction()
+            }
+            null -> Unit
+        }
+    }
+
     val currentUser = remember { runCatching { Firebase.auth.currentUser }.getOrNull() }
     val userDisplayName = currentUser?.displayName ?: currentUser?.email ?: "Collectionneur"
     val userInitial = userDisplayName.firstOrNull()?.uppercase() ?: "G"
@@ -132,6 +185,28 @@ fun GameDexApp(
         messageEvent?.let { msg ->
             snackbarHostState.showSnackbar(msg)
             viewModel.clearMessage()
+        }
+    }
+
+    LaunchedEffect(snackbarEvent) {
+        snackbarEvent?.let { event ->
+            val result = snackbarHostState.showSnackbar(
+                message = event.message,
+                actionLabel = event.actionLabel,
+                withDismissAction = event.actionLabel != null,
+                duration = if (event.actionLabel != null) SnackbarDuration.Long else SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                event.onAction?.invoke()
+            }
+            viewModel.clearSnackbarEvent()
+        }
+    }
+
+    LaunchedEffect(hardwareMessageEvent) {
+        hardwareMessageEvent?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            hardwareViewModel.clearMessage()
         }
     }
 
@@ -168,46 +243,30 @@ fun GameDexApp(
                 },
                 actions = {
                     IconButton(
-                        onClick = { isGlobalQrScanOpen = true },
+                        onClick = {
+                            scannerInitialMode = ScanMode.BARCODE_OFFLINE
+                            isGlobalQrScanOpen = true
+                        },
                         modifier = Modifier.testTag("topbar_qr_scan_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.CameraAlt,
-                            contentDescription = "Scanner un jeu par photo (IA)",
-                            tint = BrandPrimary
+                            contentDescription = "Scanner un code-barres ou une jaquette",
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
 
                     IconButton(
-                        onClick = { isScraperSheetOpen = true },
+                        onClick = {
+                            scraperInitialQuery = ""
+                            isScraperSheetOpen = true
+                        },
                         modifier = Modifier.testTag("topbar_scraper_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.TravelExplore,
-                            contentDescription = "Scrapper les infos et jaquette",
-                            tint = BrandPrimary
-                        )
-                    }
-
-                    IconButton(
-                        onClick = { isImportSheetOpen = true },
-                        modifier = Modifier.testTag("topbar_import_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.FolderOpen,
-                            contentDescription = "Importer une collection CSV",
-                            tint = EmeraldMint
-                        )
-                    }
-
-                    IconButton(
-                        onClick = { isExportSheetOpen = true },
-                        modifier = Modifier.testTag("topbar_export_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.FileDownload,
-                            contentDescription = "Exporter la collection en CSV",
-                            tint = BrandPrimary
+                            contentDescription = "Scraper les infos et jaquette",
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
 
@@ -234,7 +293,8 @@ fun GameDexApp(
 
                         DropdownMenu(
                             expanded = userMenuExpanded,
-                            onDismissRequest = { userMenuExpanded = false }
+                            onDismissRequest = { userMenuExpanded = false },
+                            modifier = Modifier.widthIn(min = 268.dp, max = 304.dp)
                         ) {
                             DropdownMenuItem(
                                 text = {
@@ -247,39 +307,15 @@ fun GameDexApp(
                                 onClick = {}
                             )
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            ThemeModeMenuSelector(
-                                themeMode = themeMode,
-                                onSelectThemeMode = { selectedMode ->
-                                    onThemeModeChange(selectedMode)
-                                }
-                            )
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             DropdownMenuItem(
                                 text = {
-                                    Text("Scrapper un jeu (Jaquette & Infos)")
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.TravelExplore,
-                                        contentDescription = null,
-                                        tint = BrandPrimary
-                                    )
-                                },
-                                onClick = {
-                                    userMenuExpanded = false
-                                    isScraperSheetOpen = true
-                                },
-                                modifier = Modifier.testTag("menu_scraper")
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text("Importer un CSV (Collection)")
+                                    Text("Importer une collection")
                                 },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Default.FolderOpen,
                                         contentDescription = null,
-                                        tint = EmeraldMint
+                                        tint = MaterialTheme.colorScheme.primary
                                     )
                                 },
                                 onClick = {
@@ -290,13 +326,13 @@ fun GameDexApp(
                             )
                             DropdownMenuItem(
                                 text = {
-                                    Text("Exporter en CSV (Appareil / Drive)")
+                                    Text("Exporter / Sauvegarder")
                                 },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Default.FileDownload,
                                         contentDescription = null,
-                                        tint = BrandPrimary
+                                        tint = MaterialTheme.colorScheme.primary
                                     )
                                 },
                                 onClick = {
@@ -305,6 +341,18 @@ fun GameDexApp(
                                 },
                                 modifier = Modifier.testTag("menu_export_csv")
                             )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            ThemeModeMenuSelector(
+                                themeMode = themeMode,
+                                onSelectThemeMode = { selectedMode ->
+                                    onThemeModeChange(selectedMode)
+                                },
+                                useAmoledBlack = useAmoledBlack,
+                                onUseAmoledBlackChange = onUseAmoledBlackChange,
+                                useDynamicColors = useDynamicColors,
+                                onUseDynamicColorsChange = onUseDynamicColorsChange
+                            )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             DropdownMenuItem(
                                 text = {
                                     Text("Se déconnecter", color = MaterialTheme.colorScheme.error)
@@ -350,6 +398,18 @@ fun GameDexApp(
                 NavigationBarItem(
                     selected = currentTab == 1,
                     onClick = { viewModel.setTab(1) },
+                    icon = { Icon(Icons.Rounded.DevicesOther, contentDescription = "Matériel") },
+                    label = { Text("Matériel") },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = Color.White,
+                        indicatorColor = HardwareTeal
+                    ),
+                    modifier = Modifier.testTag("nav_hardware")
+                )
+
+                NavigationBarItem(
+                    selected = currentTab == 2,
+                    onClick = { viewModel.setTab(2) },
                     icon = { Icon(Icons.Default.Bookmark, contentDescription = "Wishlist") },
                     label = { Text("Wishlist") },
                     colors = NavigationBarItemDefaults.colors(
@@ -360,8 +420,8 @@ fun GameDexApp(
                 )
 
                 NavigationBarItem(
-                    selected = currentTab == 2,
-                    onClick = { viewModel.setTab(2) },
+                    selected = currentTab == 3,
+                    onClick = { viewModel.setTab(3) },
                     icon = { Icon(Icons.Default.PieChart, contentDescription = "Statistiques") },
                     label = { Text("Stats") },
                     colors = NavigationBarItemDefaults.colors(
@@ -373,20 +433,34 @@ fun GameDexApp(
             }
         },
         floatingActionButton = {
-            AnimatedVisibility(visible = currentTab == 0 || currentTab == 1) {
+            AnimatedVisibility(visible = currentTab == 0 || currentTab == 1 || currentTab == 2) {
+                val fabContainerColor = when (currentTab) {
+                    1 -> HardwareTeal
+                    2 -> AmberGold
+                    else -> BrandPrimary
+                }
+                val fabContentColor = if (currentTab == 2) Color.Black else Color.White
+                val fabDescription = when (currentTab) {
+                    1 -> "Ajouter un matériel"
+                    2 -> "Ajouter un jeu à la Wishlist"
+                    else -> "Ajouter un jeu"
+                }
                 FloatingActionButton(
                     onClick = {
-                        val isWish = currentTab == 1
-                        viewModel.openNewGameForm(GameItem(isWishlist = isWish))
+                        when (currentTab) {
+                            1 -> hardwareViewModel.openNewHardwareForm()
+                            2 -> viewModel.openNewGameForm(GameItem(isWishlist = true))
+                            else -> viewModel.openNewGameForm(GameItem(isWishlist = false))
+                        }
                     },
-                    containerColor = if (currentTab == 1) AmberGold else BrandPrimary,
-                    contentColor = if (currentTab == 1) Color.Black else Color.White,
+                    containerColor = fabContainerColor,
+                    contentColor = fabContentColor,
                     shape = CircleShape,
-                    modifier = Modifier.testTag("fab_add_game")
+                    modifier = Modifier.testTag(if (currentTab == 1) "fab_add_hardware" else "fab_add_game")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
-                        contentDescription = if (currentTab == 1) "Ajouter un jeu à la Wishlist" else "Ajouter un jeu"
+                        contentDescription = fabDescription
                     )
                 }
             }
@@ -418,9 +492,31 @@ fun GameDexApp(
                     onToggleGameSelection = viewModel::toggleGameSelection,
                     onSelectAll = viewModel::selectAllGames,
                     onClearSelection = viewModel::clearSelection,
-                    onBatchChangePlatform = viewModel::batchChangePlatformForSelectedGames
+                    onBatchChangePlatform = viewModel::batchChangePlatformForSelectedGames,
+                    selectedPlayStatus = selectedPlayStatus,
+                    onPlayStatusSelect = viewModel::setSelectedPlayStatus,
+                    selectedSpecialFilter = selectedSpecialFilter,
+                    onSpecialFilterSelect = viewModel::setSelectedSpecialFilter,
+                    selectedQualityAuditFilter = selectedQualityAuditFilter,
+                    onQualityAuditFilterSelect = viewModel::setSelectedQualityAuditFilter,
+                    qualityAuditCounts = qualityAuditCounts,
+                    onResetAdvancedFilters = viewModel::resetAdvancedFilters,
+                    onMarkGameReturned = viewModel::markGameReturned,
+                    loanedCount = loanedGamesCount,
+                    forSaleCount = forSaleGamesCount,
+                    soldCount = soldGamesCount
                 )
-                1 -> WishlistTab(
+                1 -> HardwareTab(
+                    state = hardwareState,
+                    allHardware = allHardware,
+                    searchQuery = hardwareSearchQuery,
+                    onSearchChange = hardwareViewModel::setSearchQuery,
+                    selectedCategory = selectedHardwareCategory,
+                    onCategorySelect = hardwareViewModel::setSelectedCategory,
+                    onHardwareClick = hardwareViewModel::openHardwareDetail,
+                    onAddHardwareClick = { hardwareViewModel.openNewHardwareForm() }
+                )
+                2 -> WishlistTab(
                     state = wishlistState,
                     consoleSummary = wishlistConsoleSummary,
                     searchQuery = searchQuery,
@@ -433,16 +529,19 @@ fun GameDexApp(
                         viewModel.updateWishlistMaxPrice(game, maxPrice, alertEnabled)
                     },
                     onEditGame = viewModel::openEditGameForm,
+                    onAcquireWithEdit = { game ->
+                        viewModel.openEditGameForm(game.copy(isWishlist = false))
+                    },
                     onUpdateGameCover = { game, newCoverUrl ->
                         viewModel.saveGame(game.copy(coverUrl = newCoverUrl))
                     }
                 )
-                2 -> StatsTab(
+                3 -> StatsTab(
                     allGames = allGamesForStats,
+                    allHardware = allHardware,
+                    valuationSnapshots = valuationSnapshots,
                     isPriceUpdating = isPriceUpdating,
-                    onRefreshPrices = { viewModel.refreshAllGamePricesFromPriceCharting(context) },
-                    themeMode = themeMode,
-                    onThemeModeChange = onThemeModeChange
+                    onRefreshPrices = { viewModel.refreshAllGamePricesFromPriceCharting(context) }
                 )
             }
         }
@@ -466,7 +565,8 @@ fun GameDexApp(
             },
             onUpdateMaxPrice = { g, maxPrice, alertEnabled ->
                 viewModel.updateWishlistMaxPrice(g, maxPrice, alertEnabled)
-            }
+            },
+            onMarkReturned = viewModel::markGameReturned
         )
     }
 
@@ -474,37 +574,75 @@ fun GameDexApp(
     if (isFormOpen) {
         GameFormDialog(
             initialGame = gameForEditing,
-            defaultIsWishlist = currentTab == 1,
+            defaultIsWishlist = currentTab == 2,
             onDismiss = viewModel::closeFormDialog,
             onSave = viewModel::saveGame
         )
     }
 
-    // Global QR Scanner Sheet
+    // Hardware Detail Modal Sheet
+    selectedHardwareForDetail?.let { hw ->
+        HardwareDetailSheet(
+            item = hw,
+            onDismiss = hardwareViewModel::closeHardwareDetail,
+            onEdit = {
+                hardwareViewModel.closeHardwareDetail()
+                hardwareViewModel.openEditHardwareForm(it)
+            },
+            onDelete = hardwareViewModel::deleteHardware
+        )
+    }
+
+    // Hardware Add / Edit Form Modal Sheet
+    if (isHardwareFormOpen) {
+        HardwareFormDialog(
+            initialHardware = hardwareForEditing,
+            onDismiss = hardwareViewModel::closeHardwareForm,
+            onSave = hardwareViewModel::saveHardware
+        )
+    }
+
+    // Global Barcode (Offline ML Kit) & Photo/AI Scanner Sheet
     if (isGlobalQrScanOpen) {
         QrScanDialog(
             onDismiss = { isGlobalQrScanOpen = false },
             onGameScanned = { scannedGame ->
                 isGlobalQrScanOpen = false
-                viewModel.openNewGameForm(
-                    scannedGame.copy(isWishlist = currentTab == 1)
-                )
+                viewModel.openNewGameForm(scannedGame)
+            },
+            allGames = allGamesForStats,
+            initialMode = scannerInitialMode,
+            defaultIsWishlist = currentTab == 2,
+            onOpenGameDetail = { game ->
+                isGlobalQrScanOpen = false
+                viewModel.openGameDetail(game)
+            },
+            onTransferWishlistToCollection = { game ->
+                isGlobalQrScanOpen = false
+                viewModel.toggleWishlist(game)
+            },
+            onRequestOnlineScrape = { barcode ->
+                isGlobalQrScanOpen = false
+                scraperInitialQuery = barcode
+                isScraperSheetOpen = true
             }
         )
     }
 
-    // CSV Export Sheet (Device / Google Drive)
+    // CSV & PDF Insurance Export Sheet (Device / Google Drive)
     if (isExportSheetOpen) {
         ExportCollectionSheet(
             allGames = allGamesForStats,
+            allHardware = allHardware,
             onDismiss = { isExportSheetOpen = false }
         )
     }
 
-    // CSV Import Sheet (Device / Google Drive / Text)
+    // CSV & Complete ZIP Backup Import Sheet (Device / Google Drive / Text)
     if (isImportSheetOpen) {
         ImportCollectionSheet(
             existingGames = allGamesForStats,
+            existingHardware = allHardware,
             onImportConfirmed = { gamesToImport, onDone ->
                 viewModel.importGames(gamesToImport) { result ->
                     onDone(result.isSuccess)
@@ -513,6 +651,14 @@ fun GameDexApp(
                     }
                 }
             },
+            onZipRestoreConfirmed = { prepared, onProgress, onComplete ->
+                viewModel.restoreZipBackup(
+                    prepared = prepared,
+                    onPersistHardwareItem = hardwareViewModel::importHardwareItem,
+                    onProgress = onProgress,
+                    onComplete = onComplete
+                )
+            },
             onDismiss = { isImportSheetOpen = false }
         )
     }
@@ -520,13 +666,17 @@ fun GameDexApp(
     // Game Scraper Sheet (Wikipedia & AI)
     if (isScraperSheetOpen) {
         GameScraperSheet(
-            onDismiss = { isScraperSheetOpen = false },
+            onDismiss = {
+                isScraperSheetOpen = false
+                scraperInitialQuery = ""
+            },
             onAddScrapedGame = { scrapedGame ->
                 viewModel.saveGame(scrapedGame)
             },
             onCustomizeGame = { scrapedGame ->
                 viewModel.openNewGameForm(scrapedGame)
-            }
+            },
+            initialQuery = scraperInitialQuery
         )
     }
 }

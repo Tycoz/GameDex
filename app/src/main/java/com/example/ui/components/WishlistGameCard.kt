@@ -85,14 +85,20 @@ import com.example.ui.theme.EmeraldMint
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.util.MarketplaceSearchUrlBuilder
 import com.example.util.buildEbaySearchUrl
+import com.example.util.buildEbaySoldListingsUrl
+import com.example.util.buildLeboncoinSearchUrl
 import com.example.util.buildVintedSearchUrl
 import java.util.Locale
 import kotlin.math.roundToInt
 
 private val VintedAccentLight = Color(0xFF007782)
 private val VintedAccentDark = Color(0xFF38D1DD)
+private val LeboncoinAccentLight = Color(0xFFD45200)
+private val LeboncoinAccentDark = Color(0xFFFF934F)
 private val EbayAccentLight = Color(0xFF3665F3)
 private val EbayAccentDark = Color(0xFF7CA3FF)
+private val EbaySoldAccentLight = Color(0xFF0E7A5F)
+private val EbaySoldAccentDark = Color(0xFF4ADEA8)
 
 /**
  * Dedicated Wishlist card displaying:
@@ -426,7 +432,9 @@ fun WishlistGameCard(
 }
 
 /**
- * Reusable side-by-side Vinted & eBay smart pre-filtered search buttons.
+ * Reusable 2x2 grid of smart pre-filtered marketplace search buttons:
+ * Row 1: Vinted | Leboncoin
+ * Row 2: eBay | eBay Vendus
  */
 @Composable
 fun MarketplaceQuickSearchRow(
@@ -439,42 +447,84 @@ fun MarketplaceQuickSearchRow(
     val priceBadge = remember(maxPrice) { MarketplaceSearchUrlBuilder.formatCompactEuro(maxPrice) }
 
     val vintedLabel = if (priceBadge.isNotEmpty()) "Vinted (≤ $priceBadge)" else "Vinted"
+    val leboncoinLabel = if (priceBadge.isNotEmpty()) "Leboncoin (≤ $priceBadge)" else "Leboncoin"
     val ebayLabel = if (priceBadge.isNotEmpty()) "eBay (≤ $priceBadge)" else "eBay"
+    val ebaySoldLabel = "eBay Vendus"
 
     val vintedColor = if (isDark) VintedAccentDark else VintedAccentLight
+    val leboncoinColor = if (isDark) LeboncoinAccentDark else LeboncoinAccentLight
     val ebayColor = if (isDark) EbayAccentDark else EbayAccentLight
+    val ebaySoldColor = if (isDark) EbaySoldAccentDark else EbaySoldAccentLight
+    val containerAlpha = if (isDark) 0.16f else 0.08f
     val stableId = remember(game.id, game.title) { game.id.ifBlank { game.title.hashCode().toString() } }
 
-    Row(
+    Column(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        MarketplaceSearchButton(
-            label = vintedLabel,
-            accentColor = vintedColor,
-            containerAlpha = if (isDark) 0.16f else 0.08f,
-            contentDescription = "Rechercher ${game.title} sur Vinted",
-            onClick = {
-                openExternalUrl(context, game.buildVintedSearchUrl(), "Vinted")
-            },
-            modifier = Modifier
-                .weight(1f)
-                .testTag("btn_vinted_search_$stableId")
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MarketplaceSearchButton(
+                label = vintedLabel,
+                accentColor = vintedColor,
+                containerAlpha = containerAlpha,
+                contentDescription = "Rechercher ${game.title} sur Vinted",
+                onClick = {
+                    openExternalUrl(context, game.buildVintedSearchUrl(), "Vinted")
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("btn_vinted_search_$stableId")
+            )
 
-        MarketplaceSearchButton(
-            label = ebayLabel,
-            accentColor = ebayColor,
-            containerAlpha = if (isDark) 0.16f else 0.08f,
-            contentDescription = "Rechercher ${game.title} sur eBay",
-            onClick = {
-                openExternalUrl(context, game.buildEbaySearchUrl(), "eBay")
-            },
-            modifier = Modifier
-                .weight(1f)
-                .testTag("btn_ebay_search_$stableId")
-        )
+            MarketplaceSearchButton(
+                label = leboncoinLabel,
+                accentColor = leboncoinColor,
+                containerAlpha = containerAlpha,
+                contentDescription = "Rechercher ${game.title} sur Leboncoin",
+                onClick = {
+                    openExternalUrl(context, game.buildLeboncoinSearchUrl(), "Leboncoin")
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("btn_leboncoin_search_$stableId")
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MarketplaceSearchButton(
+                label = ebayLabel,
+                accentColor = ebayColor,
+                containerAlpha = containerAlpha,
+                contentDescription = "Rechercher ${game.title} sur eBay",
+                onClick = {
+                    openExternalUrl(context, game.buildEbaySearchUrl(), "eBay")
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("btn_ebay_search_$stableId")
+            )
+
+            MarketplaceSearchButton(
+                label = ebaySoldLabel,
+                accentColor = ebaySoldColor,
+                containerAlpha = containerAlpha,
+                contentDescription = "Voir les ventes réussies de ${game.title} sur eBay",
+                onClick = {
+                    openExternalUrl(context, game.buildEbaySoldListingsUrl(), "eBay Vendus")
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("btn_ebay_sold_search_$stableId")
+            )
+        }
     }
 }
 
@@ -493,7 +543,7 @@ private fun MarketplaceSearchButton(
         color = accentColor.copy(alpha = containerAlpha),
         border = BorderStroke(1.dp, accentColor.copy(alpha = 0.42f)),
         modifier = modifier
-            .heightIn(min = 42.dp)
+            .heightIn(min = 48.dp)
             .semantics {
                 this.contentDescription = contentDescription
             }

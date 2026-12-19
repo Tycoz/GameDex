@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">GameDex</string>
+    <string name="widget_gamedex_label">GameDex — Résumé collection</string>
+    <string name="widget_gamedex_description">Aperçu de votre collection, valeur estimée, jeu en cours et raccourcis Scanner &amp; Wishlist.</string>
 </resources>

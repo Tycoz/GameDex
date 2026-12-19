@@ -43,7 +43,52 @@ service cloud.firestore {
              (!('rating' in data) || (data.rating is int && data.rating >= 0 && data.rating <= 5)) &&
              (!('status' in data) || (data.status is string && data.status.size() <= 30)) &&
              (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000)) &&
-             (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 500));
+             (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 500)) &&
+             (!('playStatus' in data) || (data.playStatus is string && data.playStatus.size() <= 30)) &&
+             (!('loanedTo' in data) || (data.loanedTo is string && data.loanedTo.size() <= 100)) &&
+             (!('loanedDate' in data) || (data.loanedDate is string && data.loanedDate.size() <= 30)) &&
+             (!('saleStatus' in data) || (data.saleStatus is string && data.saleStatus.size() <= 30)) &&
+             (!('soldPrice' in data) || data.soldPrice == null || (data.soldPrice is number && data.soldPrice >= 0)) &&
+             (!('soldDate' in data) || (data.soldDate is string && data.soldDate.size() <= 30)) &&
+             (!('editionType' in data) || (data.editionType is string && data.editionType.size() <= 30)) &&
+             (!('provenance' in data) || (data.provenance is string && data.provenance.size() <= 100)) &&
+             (!('storageLocation' in data) || (data.storageLocation is string && data.storageLocation.size() <= 100));
+    }
+
+    function isValidValuationSnapshot(data, snapshotId) {
+      return snapshotId is string &&
+             snapshotId.matches('^[0-9]{4}-(0[1-9]|1[0-2])$') &&
+             data.keys().hasAll(['monthKey', 'timestamp', 'gameCount', 'totalInvested', 'totalEstimatedValue']) &&
+             data.keys().hasOnly(['monthKey', 'timestamp', 'gameCount', 'totalInvested', 'totalEstimatedValue']) &&
+             data.monthKey is string && data.monthKey == snapshotId &&
+             data.timestamp is int && data.timestamp > 0 &&
+             data.gameCount is int && data.gameCount >= 0 &&
+             data.totalInvested is number && data.totalInvested >= 0 &&
+             data.totalEstimatedValue is number && data.totalEstimatedValue >= 0;
+    }
+
+    function isValidHardware(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 150 &&
+             data.category is string && data.category in ['CONSOLE', 'CONTROLLER', 'ACCESSORY'] &&
+             (!('platform' in data) || (data.platform is string && data.platform.size() <= 60)) &&
+             (!('variant' in data) || (data.variant is string && data.variant.size() <= 100)) &&
+             (!('isLimitedEdition' in data) || data.isLimitedEdition is bool) &&
+             (!('limitedEditionName' in data) || (data.limitedEditionName is string && data.limitedEditionName.size() <= 100)) &&
+             (!('hasBox' in data) || data.hasBox is bool) &&
+             (!('hasManual' in data) || data.hasManual is bool) &&
+             (!('hasOriginalCables' in data) || data.hasOriginalCables is bool) &&
+             (!('condition' in data) || (data.condition is string && data.condition.size() <= 30)) &&
+             (!('serialNumber' in data) || (data.serialNumber is string && data.serialNumber.size() <= 80)) &&
+             (!('modifications' in data) || (data.modifications is string && data.modifications.size() <= 300)) &&
+             (!('region' in data) || (data.region is string && data.region.size() <= 30)) &&
+             (!('purchasePrice' in data) || data.purchasePrice == null || (data.purchasePrice is number && data.purchasePrice >= 0)) &&
+             (!('estimatedValue' in data) || data.estimatedValue == null || (data.estimatedValue is number && data.estimatedValue >= 0)) &&
+             (!('purchaseDate' in data) || (data.purchaseDate is string && data.purchaseDate.size() <= 30)) &&
+             (!('provenance' in data) || (data.provenance is string && data.provenance.size() <= 100)) &&
+             (!('storageLocation' in data) || (data.storageLocation is string && data.storageLocation.size() <= 100)) &&
+             (!('photoUri' in data) || (data.photoUri is string && data.photoUri.size() <= 500)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000)) &&
+             (!('addedAt' in data) || (data.addedAt is int && data.addedAt > 0));
     }
 
     match /users/{userId} {
@@ -63,6 +108,9 @@ service cloud.firestore {
                            'boxCondition', 'manualCondition', 'mediaCondition',
                            'completeness', 'purchasePrice', 'estimatedValue',
                            'purchaseDate', 'rating', 'status', 'notes', 'coverUrl',
+                           'playStatus', 'loanedTo', 'loanedDate', 'saleStatus',
+                           'soldPrice', 'soldDate', 'editionType', 'provenance',
+                           'storageLocation',
                            'createdAt', 'updatedAt'
                          ]) &&
                          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
@@ -82,10 +130,57 @@ service cloud.firestore {
                            'boxCondition', 'manualCondition', 'mediaCondition',
                            'completeness', 'purchasePrice', 'estimatedValue',
                            'purchaseDate', 'rating', 'status', 'notes', 'coverUrl',
+                           'playStatus', 'loanedTo', 'loanedDate', 'saleStatus',
+                           'soldPrice', 'soldDate', 'editionType', 'provenance',
+                           'storageLocation',
                            'updatedAt'
                          ]);
 
         allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(gameId);
+      }
+
+      match /valuation_snapshots/{snapshotId} {
+        allow get, list: if isSignedIn() && request.auth.uid == userId;
+
+        allow create, update: if isSignedIn() &&
+                                 request.auth.uid == userId &&
+                                 isValidValuationSnapshot(incoming(), snapshotId);
+
+        allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(snapshotId);
+      }
+
+      match /hardware/{hardwareId} {
+        allow get, list: if isSignedIn() && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         isValidId(hardwareId) &&
+                         incoming().keys().hasAll(['name', 'category', 'addedAt']) &&
+                         incoming().keys().hasOnly([
+                           'name', 'category', 'platform', 'variant',
+                           'isLimitedEdition', 'limitedEditionName',
+                           'hasBox', 'hasManual', 'hasOriginalCables',
+                           'condition', 'serialNumber', 'modifications', 'region',
+                           'purchasePrice', 'estimatedValue', 'purchaseDate',
+                           'provenance', 'storageLocation', 'photoUri', 'notes', 'addedAt'
+                         ]) &&
+                         isValidHardware(incoming());
+
+        allow update: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         isValidId(hardwareId) &&
+                         incoming().addedAt == existing().addedAt &&
+                         isValidHardware(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'category', 'platform', 'variant',
+                           'isLimitedEdition', 'limitedEditionName',
+                           'hasBox', 'hasManual', 'hasOriginalCables',
+                           'condition', 'serialNumber', 'modifications', 'region',
+                           'purchasePrice', 'estimatedValue', 'purchaseDate',
+                           'provenance', 'storageLocation', 'photoUri', 'notes'
+                         ]);
+
+        allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(hardwareId);
       }
     }
   }

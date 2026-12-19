@@ -89,6 +89,42 @@
           "type": "string",
           "description": "URL de la jaquette ou visuel du jeu."
         },
+        "playStatus": {
+          "type": "string",
+          "description": "Statut de progression backlog (NONE, TO_PLAY, PLAYING, COMPLETED, MASTERED, ABANDONED)."
+        },
+        "loanedTo": {
+          "type": "string",
+          "description": "Nom de la personne à qui le jeu est actuellement prêté (vide si non prêté)."
+        },
+        "loanedDate": {
+          "type": "string",
+          "description": "Date du prêt (format JJ/MM/AAAA ou AAAA-MM-JJ)."
+        },
+        "saleStatus": {
+          "type": "string",
+          "description": "Statut de revente ou doublon (KEEP, FOR_SALE_OR_TRADE, SOLD)."
+        },
+        "soldPrice": {
+          "type": "number",
+          "description": "Prix de vente réel en euros lorsque le jeu est marqué comme vendu."
+        },
+        "soldDate": {
+          "type": "string",
+          "description": "Date de vente (format JJ/MM/AAAA ou AAAA-MM-JJ)."
+        },
+        "editionType": {
+          "type": "string",
+          "description": "Type d'édition physique (STANDARD, COLLECTOR, PLATINUM, LIMITED_RUN, OTHER)."
+        },
+        "provenance": {
+          "type": "string",
+          "description": "Provenance d'acquisition (Boutique, Brocante, Vinted, eBay, Leboncoin, Cadeau, Autre)."
+        },
+        "storageLocation": {
+          "type": "string",
+          "description": "Emplacement de rangement physique (Étagère, Vitrine, Carton, Salon, Bureau)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -108,12 +144,87 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "CollectionValuationSnapshot": {
+      "title": "CollectionValuationSnapshot",
+      "description": "Instantané mensuel de valorisation de la collection possédée (hors Wishlist).",
+      "type": "object",
+      "properties": {
+        "monthKey": {
+          "type": "string",
+          "description": "Identifiant unique du mois au format YYYY-MM (utilisé comme ID de document)."
+        },
+        "timestamp": {
+          "type": "integer",
+          "description": "Horodatage en millisecondes."
+        },
+        "gameCount": {
+          "type": "integer",
+          "description": "Nombre de jeux possédés hors Wishlist."
+        },
+        "totalInvested": {
+          "type": "number",
+          "description": "Somme des prix d'achat des jeux possédés en euros."
+        },
+        "totalEstimatedValue": {
+          "type": "number",
+          "description": "Somme des cotes estimées des jeux possédés en euros."
+        }
+      },
+      "required": [
+        "monthKey",
+        "timestamp",
+        "gameCount",
+        "totalInvested",
+        "totalEstimatedValue"
+      ]
+    },
+    "HardwareItem": {
+      "title": "HardwareItem",
+      "description": "Un élément matériel de collection (Console, Manette ou Accessoire) avec complétude, numéro de série, modifications et valorisation.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Nom du matériel (ex: Sony PSP-1004, DualSense Edge)." },
+        "category": { "type": "string", "description": "Catégorie matérielle (CONSOLE, CONTROLLER, ACCESSORY)." },
+        "platform": { "type": "string", "description": "Plateforme associée issue du catalogue consoles." },
+        "variant": { "type": "string", "description": "Coloris ou modèle précis (ex: Piano Black, OLED)." },
+        "isLimitedEdition": { "type": "boolean", "description": "Indique s'il s'agit d'une édition limitée." },
+        "limitedEditionName": { "type": "string", "description": "Nom de l'édition limitée." },
+        "hasBox": { "type": "boolean", "description": "Boîte d'origine présente." },
+        "hasManual": { "type": "boolean", "description": "Notice / documentation présente." },
+        "hasOriginalCables": { "type": "boolean", "description": "Câbles / alimentation d'origine présents." },
+        "condition": { "type": "string", "description": "État cosmétique / fonctionnel." },
+        "serialNumber": { "type": "string", "description": "Numéro de série du matériel." },
+        "modifications": { "type": "string", "description": "Modifications matérielles ou logicielles (CFW, IPS, recap...)." },
+        "region": { "type": "string", "description": "Région (PAL, NTSC-U, NTSC-J, Region Free)." },
+        "purchasePrice": { "type": "number", "description": "Prix d'achat en euros." },
+        "estimatedValue": { "type": "number", "description": "Cote estimée actuelle en euros." },
+        "purchaseDate": { "type": "string", "description": "Date d'achat." },
+        "provenance": { "type": "string", "description": "Provenance d'acquisition." },
+        "storageLocation": { "type": "string", "description": "Emplacement de rangement." },
+        "photoUri": { "type": "string", "description": "URI locale ou URL de la photo du matériel." },
+        "notes": { "type": "string", "description": "Notes complémentaires." },
+        "addedAt": { "type": "integer", "description": "Horodatage d'ajout en millisecondes." }
+      },
+      "required": [
+        "name",
+        "category",
+        "addedAt"
+      ]
     }
   },
   "firestore": {
     "/users/{userId}/games/{gameId}": {
       "schema": "GameItem",
       "description": "Collection de jeux vidéo et wishlist indexés par utilisateur."
+    },
+    "/users/{userId}/valuation_snapshots/{snapshotId}": {
+      "schema": "CollectionValuationSnapshot",
+      "description": "Historique mensuel d'évolution patrimoniale par utilisateur."
+    },
+    "/users/{userId}/hardware/{hardwareId}": {
+      "schema": "HardwareItem",
+      "description": "Inventaire matériel (consoles, manettes et accessoires) par utilisateur."
     }
   }
 }

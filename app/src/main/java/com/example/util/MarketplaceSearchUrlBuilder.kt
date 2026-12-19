@@ -8,13 +8,14 @@ import kotlin.math.abs
 import kotlin.math.roundToLong
 
 /**
- * Generates pre-filtered marketplace search URLs (Vinted & eBay France)
+ * Generates pre-filtered marketplace search URLs (Vinted, Leboncoin, eBay France & eBay Sold Listings)
  * for Wishlist games, incorporating title, console, optional CIB keyword,
- * maximum target price, and newest-first sorting.
+ * maximum target price, and newest-first / recently-ended sorting.
  */
 object MarketplaceSearchUrlBuilder {
 
     private const val VINTED_BASE_URL = "https://www.vinted.fr/catalog"
+    private const val LEBONCOIN_BASE_URL = "https://www.leboncoin.fr/recherche"
     private const val EBAY_FR_BASE_URL = "https://www.ebay.fr/sch/i.html"
 
     /**
@@ -136,6 +137,48 @@ object MarketplaceSearchUrlBuilder {
         }
         return "$EBAY_FR_BASE_URL?${params.joinToString("&")}"
     }
+
+    /**
+     * Builds a Leboncoin video games category (category=43) search URL sorted by newest first,
+     * applying `price=min-<roundedInt>` only when maxPrice > 0.
+     */
+    fun buildLeboncoinSearchUrl(
+        title: String,
+        console: String,
+        maxPrice: Double = 0.0,
+        completeness: String = ""
+    ): String {
+        val query = buildSearchQuery(title = title, console = console, completeness = completeness)
+        val params = mutableListOf<String>()
+        params.add("category=43")
+        params.add("text=${encodeQueryComponent(query)}")
+        params.add("sort=time")
+        params.add("order=desc")
+        if (maxPrice.isFinite() && maxPrice > 0.0) {
+            val roundedMax = maxPrice.roundToLong().coerceAtLeast(1L)
+            params.add("price=min-$roundedMax")
+        }
+        return "$LEBONCOIN_BASE_URL?${params.joinToString("&")}"
+    }
+
+    /**
+     * Builds an eBay France completed & sold listings URL (`LH_Sold=1&LH_Complete=1&_sop=13`)
+     * to check real recent sale prices.
+     */
+    fun buildEbaySoldListingsUrl(
+        title: String,
+        console: String,
+        completeness: String = ""
+    ): String {
+        val query = buildSearchQuery(title = title, console = console, completeness = completeness)
+        val params = listOf(
+            "_nkw=${encodeQueryComponent(query)}",
+            "LH_Sold=1",
+            "LH_Complete=1",
+            "_sop=13"
+        )
+        return "$EBAY_FR_BASE_URL?${params.joinToString("&")}"
+    }
 }
 
 fun GameItem.buildVintedSearchUrl(): String =
@@ -153,4 +196,19 @@ fun GameItem.buildEbaySearchUrl(): String =
         maxPrice = maxTargetPrice,
         completeness = completeness,
         preferEuLocation = true
+    )
+
+fun GameItem.buildLeboncoinSearchUrl(): String =
+    MarketplaceSearchUrlBuilder.buildLeboncoinSearchUrl(
+        title = title,
+        console = platform,
+        maxPrice = maxTargetPrice,
+        completeness = completeness
+    )
+
+fun GameItem.buildEbaySoldListingsUrl(): String =
+    MarketplaceSearchUrlBuilder.buildEbaySoldListingsUrl(
+        title = title,
+        console = platform,
+        completeness = completeness
     )

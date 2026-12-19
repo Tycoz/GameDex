@@ -1,11 +1,15 @@
 package com.example.ui.tabs
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -35,17 +39,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.AssignmentTurnedIn
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,8 +63,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,6 +76,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -78,18 +87,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.GameItem
+import com.example.data.model.PlayStatus
 import com.example.data.preferences.CollectionViewMode
 import com.example.data.preferences.CollectionViewPreferencesManager
 import com.example.ui.SortOrder
 import com.example.ui.UiState
+import com.example.ui.components.CollectionAdvancedFiltersSheet
 import com.example.ui.components.ConsoleFilterBottomSheet
 import com.example.ui.components.ConsoleFilterPillButton
 import com.example.ui.components.ConsoleFilterSummary
 import com.example.ui.components.ConsolePickerSheet
 import com.example.ui.components.GameCard
 import com.example.ui.components.GameGridCard
+import com.example.ui.components.ShimmerGameGridPlaceholder
+import com.example.ui.components.ShimmerGameListPlaceholder
 import com.example.ui.components.rememberCollapsibleHeaderScrollState
 import com.example.ui.theme.BrandPrimary
+import com.example.ui.theme.FairCondition
+import com.example.ui.theme.HardwareTeal
+import com.example.util.QualityAuditCounts
+import com.example.util.QualityAuditFilter
+import com.example.util.SpecialStatusFilter
 
 private val COMPLETENESS_FILTERS = listOf("Toutes", "CIB", "Loose", "Boîte sans notice", "Neuf scellé")
 
@@ -116,6 +134,18 @@ fun CollectionTab(
     onSelectAll: (List<String>) -> Unit = {},
     onClearSelection: () -> Unit = {},
     onBatchChangePlatform: (String) -> Unit = {},
+    selectedPlayStatus: PlayStatus? = null,
+    onPlayStatusSelect: (PlayStatus?) -> Unit = {},
+    selectedSpecialFilter: SpecialStatusFilter = SpecialStatusFilter.ACTIVE,
+    onSpecialFilterSelect: (SpecialStatusFilter) -> Unit = {},
+    selectedQualityAuditFilter: QualityAuditFilter? = null,
+    onQualityAuditFilterSelect: (QualityAuditFilter?) -> Unit = {},
+    qualityAuditCounts: QualityAuditCounts = QualityAuditCounts(),
+    onResetAdvancedFilters: () -> Unit = {},
+    onMarkGameReturned: (GameItem) -> Unit = {},
+    loanedCount: Int = 0,
+    forSaleCount: Int = 0,
+    soldCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -123,7 +153,12 @@ fun CollectionTab(
     var viewMode by remember(viewPrefs) { mutableStateOf(viewPrefs.getViewMode()) }
     var isSortMenuOpen by remember { mutableStateOf(false) }
     var isConsoleFilterSheetOpen by remember { mutableStateOf(false) }
+    var isAdvancedFiltersSheetOpen by remember { mutableStateOf(false) }
     var isBatchConsolePickerOpen by remember { mutableStateOf(false) }
+
+    val activeAdvancedFilterCount = (if (selectedPlayStatus != null) 1 else 0) +
+        (if (selectedSpecialFilter != SpecialStatusFilter.ACTIVE) 1 else 0) +
+        (if (selectedQualityAuditFilter != null) 1 else 0)
 
     val effectiveConsoleSummary = consoleSummary ?: remember(state, selectedCompleteness) {
         if (state is UiState.Success) {
@@ -245,7 +280,7 @@ fun CollectionTab(
             exit = shrinkVertically(animationSpec = tween(220)) + fadeOut(animationSpec = tween(180))
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                // Symmetrical Console Selector (flex-1) + View Mode Toggle (48dp square) aligned with Search Bar
+                // Symmetrical Console Selector (flex-1) + Advanced Filters + View Mode Toggle (48dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -264,6 +299,53 @@ fun CollectionTab(
                         fillWidth = true,
                         modifier = Modifier.weight(1f)
                     )
+
+                    // Advanced Collector Filters Button (48dp touch target + active badge)
+                    Box {
+                        Surface(
+                            onClick = { isAdvancedFiltersSheetOpen = true },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (activeAdvancedFilterCount > 0) BrandPrimary else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (activeAdvancedFilterCount > 0) BrandPrimary else MaterialTheme.colorScheme.outline
+                            ),
+                            shadowElevation = 1.dp,
+                            tonalElevation = 1.dp,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .semantics { contentDescription = "Filtres avancés" }
+                                .testTag("collection_advanced_filters_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Tune,
+                                    contentDescription = null,
+                                    tint = if (activeAdvancedFilterCount > 0) Color.White else BrandPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+
+                        if (activeAdvancedFilterCount > 0) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(18.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = "$activeAdvancedFilterCount",
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Black
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     Surface(
                         onClick = {
@@ -317,8 +399,8 @@ fun CollectionTab(
                             onClick = { onCompletenessSelect(comp) },
                             label = { Text(comp, fontSize = 11.sp) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         )
                     }
@@ -326,10 +408,99 @@ fun CollectionTab(
             }
         }
 
+        // Active Advanced Filter Banner (always visible when an advanced filter is active)
+        if (activeAdvancedFilterCount > 0) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .testTag("active_advanced_filters_strip"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (selectedSpecialFilter != SpecialStatusFilter.ACTIVE) {
+                        Surface(
+                            color = BrandPrimary.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = selectedSpecialFilter.label,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = BrandPrimary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    selectedPlayStatus?.let { playStatus ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = "Backlog : ${playStatus.label}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    selectedQualityAuditFilter?.let { qualityFilter ->
+                        Surface(
+                            color = FairCondition.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = "Audit : ${qualityFilter.label}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = FairCondition,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+
+                TextButton(
+                    onClick = onResetAdvancedFilters,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier.testTag("btn_quick_reset_advanced_filters")
+                ) {
+                    Text(
+                        text = "Réinitialiser",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = BrandPrimary
+                    )
+                }
+            }
+        }
+
         when (state) {
             is UiState.Loading -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = BrandPrimary)
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    val gridColumns = when {
+                        maxWidth >= 840.dp -> 4
+                        maxWidth >= 600.dp -> 3
+                        else -> 2
+                    }
+                    if (isGridMode) {
+                        ShimmerGameGridPlaceholder(columns = gridColumns)
+                    } else {
+                        ShimmerGameListPlaceholder()
+                    }
                 }
             }
             is UiState.Error -> {
@@ -351,7 +522,10 @@ fun CollectionTab(
 
                 if (games.isEmpty()) {
                     EmptyCollectionState(
-                        isFiltered = searchQuery.isNotBlank() || selectedPlatform != "Toutes" || selectedCompleteness != "Toutes",
+                        isFiltered = searchQuery.isNotBlank() ||
+                            selectedPlatform != "Toutes" ||
+                            selectedCompleteness != "Toutes" ||
+                            activeAdvancedFilterCount > 0,
                         onImportClick = onImportClick
                     )
                 } else {
@@ -367,71 +541,97 @@ fun CollectionTab(
                             else -> 2
                         }
 
-                        if (isGridMode) {
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(gridColumns),
-                                state = gridState,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .testTag("collection_grid"),
-                                contentPadding = PaddingValues(
-                                    start = 16.dp,
-                                    end = 16.dp,
-                                    top = 4.dp,
-                                    bottom = if (isSelectionMode) 170.dp else 96.dp
-                                ),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                gridItems(
-                                    items = games,
-                                    key = { it.id.ifBlank { "${it.title}_${it.platform}_${it.completeness}" } }
-                                ) { game ->
-                                    GameGridCard(
-                                        game = game,
-                                        onClick = {
-                                            if (isSelectionMode) {
-                                                onToggleGameSelection(game.id)
-                                            } else {
-                                                onGameClick(game)
-                                            }
-                                        },
-                                        onToggleWishlist = { onToggleWishlist(game) },
-                                        isSelectionMode = isSelectionMode,
-                                        isSelected = selectedGameIds.contains(game.id),
-                                        onSelectToggle = { onToggleGameSelection(game.id) }
-                                    )
+                        AnimatedContent(
+                            targetState = isGridMode,
+                            transitionSpec = {
+                                (fadeIn(animationSpec = tween(220)) +
+                                    scaleIn(initialScale = 0.97f, animationSpec = tween(220))) togetherWith
+                                    (fadeOut(animationSpec = tween(160)) +
+                                        scaleOut(targetScale = 0.98f, animationSpec = tween(160)))
+                            },
+                            label = "collection_view_mode_transition"
+                        ) { targetIsGrid ->
+                            if (targetIsGrid) {
+                                LazyVerticalGrid(
+                                    columns = GridCells.Fixed(gridColumns),
+                                    state = gridState,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("collection_grid"),
+                                    contentPadding = PaddingValues(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        top = 4.dp,
+                                        bottom = if (isSelectionMode) 170.dp else 96.dp
+                                    ),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    gridItems(
+                                        items = games,
+                                        key = { it.id.ifBlank { "${it.title}_${it.platform}_${it.completeness}" } }
+                                    ) { game ->
+                                        SwipeableLoanReturnWrapper(
+                                            enabled = game.isLoaned && !isSelectionMode,
+                                            compact = true,
+                                            onMarkReturned = { onMarkGameReturned(game) }
+                                        ) {
+                                            GameGridCard(
+                                                game = game,
+                                                onClick = {
+                                                    if (isSelectionMode) {
+                                                        onToggleGameSelection(game.id)
+                                                    } else {
+                                                        onGameClick(game)
+                                                    }
+                                                },
+                                                onToggleWishlist = { onToggleWishlist(game) },
+                                                isSelectionMode = isSelectionMode,
+                                                isSelected = selectedGameIds.contains(game.id),
+                                                onSelectToggle = { onToggleGameSelection(game.id) }
+                                            )
+                                        }
+                                    }
                                 }
-                            }
-                        } else {
-                            LazyColumn(
-                                state = listState,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .testTag("collection_list"),
-                                contentPadding = PaddingValues(
-                                    start = 16.dp,
-                                    end = 16.dp,
-                                    top = 4.dp,
-                                    bottom = if (isSelectionMode) 170.dp else 96.dp
-                                ),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                items(games, key = { it.id.ifBlank { "${it.title}_${it.platform}_${it.completeness}" } }) { game ->
-                                    GameCard(
-                                        game = game,
-                                        onClick = {
-                                            if (isSelectionMode) {
-                                                onToggleGameSelection(game.id)
-                                            } else {
-                                                onGameClick(game)
-                                            }
-                                        },
-                                        onToggleWishlist = { onToggleWishlist(game) },
-                                        isSelectionMode = isSelectionMode,
-                                        isSelected = selectedGameIds.contains(game.id),
-                                        onSelectToggle = { onToggleGameSelection(game.id) }
-                                    )
+                            } else {
+                                LazyColumn(
+                                    state = listState,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("collection_list"),
+                                    contentPadding = PaddingValues(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        top = 4.dp,
+                                        bottom = if (isSelectionMode) 170.dp else 96.dp
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    items(
+                                        games,
+                                        key = { it.id.ifBlank { "${it.title}_${it.platform}_${it.completeness}" } }
+                                    ) { game ->
+                                        SwipeableLoanReturnWrapper(
+                                            enabled = game.isLoaned && !isSelectionMode,
+                                            compact = false,
+                                            onMarkReturned = { onMarkGameReturned(game) }
+                                        ) {
+                                            GameCard(
+                                                game = game,
+                                                onClick = {
+                                                    if (isSelectionMode) {
+                                                        onToggleGameSelection(game.id)
+                                                    } else {
+                                                        onGameClick(game)
+                                                    }
+                                                },
+                                                onToggleWishlist = { onToggleWishlist(game) },
+                                                isSelectionMode = isSelectionMode,
+                                                isSelected = selectedGameIds.contains(game.id),
+                                                onSelectToggle = { onToggleGameSelection(game.id) }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -498,8 +698,7 @@ fun CollectionTab(
                                             }
 
                                             IconButton(
-                                                onClick = onToggleSelectionMode,
-                                                modifier = Modifier.size(28.dp)
+                                                onClick = onToggleSelectionMode
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.Close,
@@ -517,7 +716,7 @@ fun CollectionTab(
                                         enabled = selectedGameIds.isNotEmpty(),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(44.dp)
+                                            .height(48.dp)
                                             .testTag("btn_batch_change_console"),
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = BrandPrimary
@@ -566,6 +765,82 @@ fun CollectionTab(
             accentColor = BrandPrimary
         )
     }
+
+    if (isAdvancedFiltersSheetOpen) {
+        CollectionAdvancedFiltersSheet(
+            selectedPlayStatus = selectedPlayStatus,
+            selectedSpecialFilter = selectedSpecialFilter,
+            loanedCount = loanedCount,
+            forSaleCount = forSaleCount,
+            soldCount = soldCount,
+            selectedQualityAuditFilter = selectedQualityAuditFilter,
+            qualityAuditCounts = qualityAuditCounts,
+            onSelectPlayStatus = onPlayStatusSelect,
+            onSelectSpecialFilter = onSpecialFilterSelect,
+            onSelectQualityAuditFilter = onQualityAuditFilterSelect,
+            onReset = onResetAdvancedFilters,
+            onDismiss = { isAdvancedFiltersSheetOpen = false }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeableLoanReturnWrapper(
+    enabled: Boolean,
+    compact: Boolean,
+    onMarkReturned: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    if (!enabled) {
+        content()
+        return
+    }
+
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.StartToEnd) {
+                onMarkReturned()
+            }
+            // Keep card smoothly settled in place until Firestore updates (prevents stuck dismissed cards)
+            false
+        }
+    )
+
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = true,
+        enableDismissFromEndToStart = false,
+        backgroundContent = {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(HardwareTeal)
+                    .padding(horizontal = if (compact) 14.dp else 20.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AssignmentTurnedIn,
+                        contentDescription = "Marquer comme rendu",
+                        tint = Color.White,
+                        modifier = Modifier.size(if (compact) 20.dp else 24.dp)
+                    )
+                    Text(
+                        text = "Rendu",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = if (compact) 13.sp else 15.sp
+                    )
+                }
+            }
+        },
+        content = { content() }
+    )
 }
 
 @Composable

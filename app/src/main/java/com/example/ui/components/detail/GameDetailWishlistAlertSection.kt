@@ -96,7 +96,7 @@ internal fun GameDetailWishlistAlertSection(
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
-                                text = "Surveillance Prix Vinted & eBay",
+                                text = "Recherche & Prix (Vinted, Leboncoin, eBay)",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurface

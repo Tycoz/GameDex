@@ -7,6 +7,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.model.GameItem
+import com.example.data.model.PlayStatus
 import com.example.data.model.priceAlert
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.AmberGoldDarkText
@@ -58,9 +61,10 @@ import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LooseAccent
 import com.example.ui.theme.MintCondition
 import com.example.ui.theme.SealedAccent
+import com.example.util.CurrencyFormatUtil
 import java.util.Locale
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun GameCard(
     game: GameItem,
@@ -277,6 +281,31 @@ fun GameCard(
                     }
                 }
 
+                val playStatus = game.resolvedPlayStatus
+                val hasCollectorBadges = !game.isWishlist && (
+                    game.isLoaned || game.isForSaleOrTrade || game.isSold || playStatus != PlayStatus.NONE
+                )
+                if (hasCollectorBadges) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (game.isLoaned) {
+                            LoanedBadge(loanedTo = game.loanedTo)
+                        }
+                        if (game.isForSaleOrTrade) {
+                            ForSaleBadge()
+                        }
+                        if (game.isSold) {
+                            SoldBadge()
+                        }
+                        if (playStatus != PlayStatus.NONE) {
+                            PlayStatusPill(status = playStatus)
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(8.dp))
 
                 // Financials & Discogs-like Valuation Row
@@ -286,17 +315,31 @@ fun GameCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column {
-                        Text(
-                            text = "Cote estimée",
-                            fontSize = 9.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = if (game.estimatedValue > 0) String.format(Locale.FRANCE, "%.2f €", game.estimatedValue) else "Non coté",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = EmeraldMint
-                        )
+                        if (game.isSold) {
+                            Text(
+                                text = "Prix de vente",
+                                fontSize = 9.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = game.soldPrice?.let { CurrencyFormatUtil.formatEuro(it) } ?: "Vendu",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = EmeraldMint
+                            )
+                        } else {
+                            Text(
+                                text = "Cote estimée",
+                                fontSize = 9.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = if (game.estimatedValue > 0) CurrencyFormatUtil.formatEuro(game.estimatedValue) else "Non coté",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = EmeraldMint
+                            )
+                        }
                     }
 
                     if (!game.isWishlist && game.purchasePrice > 0) {
@@ -307,7 +350,7 @@ fun GameCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = String.format(Locale.FRANCE, "%.2f €", game.purchasePrice),
+                                text = CurrencyFormatUtil.formatEuro(game.purchasePrice),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface

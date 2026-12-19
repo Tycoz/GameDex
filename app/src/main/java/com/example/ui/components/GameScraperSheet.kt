@@ -82,6 +82,7 @@ import com.example.data.model.GameItem
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.BrandPrimary
 import com.example.ui.theme.EmeraldMint
+import com.example.util.CurrencyFormatUtil
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -91,6 +92,7 @@ fun GameScraperSheet(
     onDismiss: () -> Unit,
     onAddScrapedGame: (GameItem) -> Unit,
     onCustomizeGame: (GameItem) -> Unit,
+    initialQuery: String = "",
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -98,7 +100,7 @@ fun GameScraperSheet(
     val focusManager = LocalFocusManager.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var query by remember { mutableStateOf("") }
+    var query by remember(initialQuery) { mutableStateOf(initialQuery) }
     var selectedPlatform by remember { mutableStateOf("Toutes") }
     var isPlatformDropdownOpen by remember { mutableStateOf(false) }
 
@@ -210,7 +212,7 @@ fun GameScraperSheet(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                label = { Text("Nom du jeu à scrapper") },
+                label = { Text("Nom du jeu à scraper") },
                 placeholder = { Text("Ex: Chrono Trigger, Super Mario 64, Zelda...") },
                 leadingIcon = {
                     Icon(
@@ -306,7 +308,7 @@ fun GameScraperSheet(
                     } else {
                         Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Scrapper")
+                        Text("Scraper")
                     }
                 }
             }
@@ -376,7 +378,7 @@ fun GameScraperSheet(
                             }
 
                             Text(
-                                text = String.format(Locale.FRANCE, "%.2f € (Cote)", data.estimatedValue),
+                                text = "${CurrencyFormatUtil.formatEuro(data.estimatedValue)} (Cote)",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = BrandPrimary

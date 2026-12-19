@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import android.content.Context
 import com.example.R
+import com.example.data.model.CollectionValuationSnapshot
 import com.example.data.model.GameItem
 import com.example.data.model.OperationType
 import com.example.data.model.handleFirestoreError
@@ -9,6 +10,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import com.google.firebase.firestore.toObjects
 import kotlinx.coroutines.CancellationException
@@ -273,6 +275,62 @@ class GameRepository(private val db: FirebaseFirestore) {
                 throw e
             } catch (e: Exception) {
                 handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+                Result.failure(e)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Observe monthly valuation snapshots for the authenticated user, ordered ascending by monthKey ("YYYY-MM").
+     */
+    fun observeValuationSnapshots(): Flow<List<CollectionValuationSnapshot>> = flow {
+        val uid = requireUserId()
+        val path = "users/$uid/valuation_snapshots"
+        emitAll(
+            db.collection("users")
+                .document(uid)
+                .collection("valuation_snapshots")
+                .orderBy("monthKey", Query.Direction.ASCENDING)
+                .snapshots()
+                .map { querySnapshot ->
+                    querySnapshot.documents.mapNotNull { doc ->
+                        val parsed = doc.toObject(CollectionValuationSnapshot::class.java)
+                        parsed?.let {
+                            if (it.monthKey.isBlank()) it.copy(monthKey = doc.id) else it
+                        }
+                    }
+                }
+                .catch { error ->
+                    if (error is Exception) handleFirestoreError(error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    /**
+     * Idempotently saves or updates a monthly valuation snapshot under `users/{uid}/valuation_snapshots/{monthKey}`.
+     */
+    suspend fun saveValuationSnapshot(snapshot: CollectionValuationSnapshot): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            val cleanMonthKey = snapshot.monthKey.trim()
+            require(cleanMonthKey.isNotBlank()) { "monthKey must not be blank" }
+            val docRef = db.collection("users")
+                .document(uid)
+                .collection("valuation_snapshots")
+                .document(cleanMonthKey)
+            val payload = snapshot.copy(monthKey = cleanMonthKey).toFirestoreMap()
+            try {
+                docRef.set(payload).await()
+                Result.success(Unit)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                handleFirestoreError(e, OperationType.WRITE, docRef.path)
                 Result.failure(e)
             }
         } catch (e: CancellationException) {

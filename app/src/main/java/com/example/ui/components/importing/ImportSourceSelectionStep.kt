@@ -13,11 +13,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Warning
@@ -51,6 +54,8 @@ import com.example.ui.theme.EmeraldMint
 internal fun ImportSourceSelectionStep(
     lastErrorMessage: String?,
     isLoadingFile: Boolean,
+    isLoadingZip: Boolean = false,
+    onPickZipBackup: () -> Unit = {},
     isGoogleSheetsActive: Boolean,
     onToggleGoogleSheets: () -> Unit,
     googleSheetUrlInput: String,
@@ -68,7 +73,12 @@ internal fun ImportSourceSelectionStep(
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
 
-    // STEP 1: Choose File or Paste CSV Text
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+    ) {
+    // STEP 1: Choose File, ZIP Backup, or Paste CSV Text
     Text(
         text = "Sélectionnez votre source de données",
         fontWeight = FontWeight.SemiBold,
@@ -106,10 +116,73 @@ internal fun ImportSourceSelectionStep(
         }
     }
 
+    // Card 0: Restore Complete ZIP Backup (.ZIP)
+    Card(
+        onClick = {
+            if (!isLoadingZip && !isLoadingFile) {
+                onPickZipBackup()
+            }
+        },
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = EmeraldMint.copy(alpha = 0.10f)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("import_pick_zip_backup_button")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(EmeraldMint.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isLoadingZip) {
+                    CircularProgressIndicator(
+                        color = EmeraldMint,
+                        modifier = Modifier.size(22.dp),
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.FolderZip,
+                        contentDescription = null,
+                        tint = EmeraldMint,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Restaurer une sauvegarde complète (.ZIP)",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Réimporte votre collection et vos jaquettes locales (Local & Drive)",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+
     // Card A: Pick file from Device or Drive
     Card(
         onClick = {
-            if (!isLoadingFile) {
+            if (!isLoadingFile && !isLoadingZip) {
                 onPickFile()
             }
         },
@@ -301,4 +374,5 @@ internal fun ImportSourceSelectionStep(
     )
 
     Spacer(modifier = Modifier.height(24.dp))
+    }
 }

@@ -91,7 +91,7 @@ internal fun GameDetailHeaderSection(
                 } else {
                     Icon(
                         imageVector = Icons.Default.TravelExplore,
-                        contentDescription = "Scrapper les infos et la jaquette",
+                        contentDescription = "Scraper les infos et la jaquette",
                         tint = BrandPrimary
                     )
                 }

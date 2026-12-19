@@ -6,9 +6,15 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.example.data.network.NetworkClient
+import com.example.util.AppShortcutsManager
 import java.util.concurrent.TimeUnit
 
 class GameDexApplication : Application(), ImageLoaderFactory {
+
+    override fun onCreate() {
+        super.onCreate()
+        AppShortcutsManager.registerDynamicShortcuts(this)
+    }
 
     override fun newImageLoader(): ImageLoader {
         val okHttpClient = NetworkClient.baseClient.newBuilder()

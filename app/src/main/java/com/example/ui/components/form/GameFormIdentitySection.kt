@@ -110,7 +110,7 @@ internal fun GameFormIdentitySection(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Scrapper les infos & jaquette",
+                        text = "Scraper les infos & jaquette",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = BrandPrimary
